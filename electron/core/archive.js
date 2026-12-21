@@ -69,7 +69,9 @@ function parseNexusFilename(file) {
   if (m && m[1]) {
     return { name: m[1].replace(/[_]+/g, ' ').trim(), nexusId: Number(m[2]) };
   }
-  return { name: base.replace(/[_]+/g, ' ').trim(), nexusId: null };
+  // "ArchiveXL_1.29.3" / "CyberEngineTweaks_1_39_2" → sem a versão no fim
+  const clean = base.replace(/[ _-]+v?\d+([._]\d+)+[a-z]?$/i, '') || base;
+  return { name: clean.replace(/[_]+/g, ' ').trim(), nexusId: null };
 }
 
 module.exports = { SUPPORTED, isArchive, extract, md5File, parseNexusFilename };

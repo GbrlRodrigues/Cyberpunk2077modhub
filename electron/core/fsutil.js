@@ -103,6 +103,13 @@ async function removeEmptyTree(dir) {
   if (await isDirEmpty(dir)) await fsp.rmdir(dir).catch(() => {});
 }
 
+/** Apaga a pasta só se não houver nenhum arquivo em toda a árvore dela. */
+async function removeIfNoFiles(dir) {
+  if (!(await exists(dir))) return;
+  if ((await walkFiles(dir)).length) return;
+  await fsp.rm(dir, { recursive: true, force: true });
+}
+
 async function fileSize(p) {
   try {
     return (await fsp.stat(p)).size;
@@ -138,6 +145,7 @@ module.exports = {
   isDirEmpty,
   removeEmptyParents,
   removeEmptyTree,
+  removeIfNoFiles,
   fileSize,
   readJson,
   writeJson,

@@ -65,7 +65,7 @@ function updateActivity(id, patch) {
 
 /** Tenta vincular ao Nexus automaticamente (pelo nome do arquivo ou MD5). */
 async function autoLinkNexus(mod) {
-  if (!settings.apiKey) return;
+  if (!settings.apiKey || mod.nexus?.status === 'ok') return;
   try {
     let modId = mod.nexus?.modId || null;
     if (!modId && mod.md5) modId = await nexus.findByMd5(mod.md5);
@@ -112,11 +112,19 @@ async function startInstall(source) {
 async function commit(activityId, planId) {
   updateActivity(activityId, { status: 'instalando' });
   const mod = await manager.commitInstall(planId);
+  const plan = activity.find((a) => a.id === activityId)?.plan;
+  let message = '';
+  if (plan?.absorb?.count) {
+    message = plan.absorb.count === plan.fileCount
+      ? 'Já estava instalado: reconhecido sem copiar nada.'
+      : `${plan.absorb.count} de ${plan.fileCount} arquivos já estavam no jogo e foram reconhecidos.`;
+    if (mod.mergedFrom?.length) message += ` Juntou: ${mod.mergedFrom.join(', ')}.`;
+  }
   updateActivity(activityId, {
     status: 'concluido',
     percent: 100,
     modId: mod.id,
-    message: '',
+    message,
     plan: undefined,
     finishedAt: new Date().toISOString(),
   });
@@ -189,6 +197,11 @@ function registerIpc() {
   });
   handle('mod:uninstall', async (id) => {
     await manager.run(() => manager.uninstall(id));
+    notifyMods();
+    return true;
+  });
+  handle('mod:forget', async (id) => {
+    await manager.run(() => manager.forget(id));
     notifyMods();
     return true;
   });

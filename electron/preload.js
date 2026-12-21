@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('modhub', {
     enable: (id) => call('mod:enable', id),
     disable: (id) => call('mod:disable', id),
     uninstall: (id) => call('mod:uninstall', id),
+    forget: (id) => call('mod:forget', id),
     linkNexus: (id, input) => call('mod:linkNexus', id, input),
     refreshNexus: (id) => call('mod:refreshNexus', id),
     openFolder: (id) => call('mod:openFolder', id),

@@ -63,7 +63,22 @@ configurações que ele criou. Como fica no mesmo disco, é instantâneo e não 
 ### Desinstalação
 Apaga os arquivos instalados e também as pastas que o mod criou (com configs e logs gerados
 durante o jogo), restaura o que ele tinha substituído e remove pastas vazias. Pastas do jogo
-como `archive/pc/mod` nunca são apagadas.
+como `archive/pc/mod` nunca são apagadas. Desinstalar o CET ou o RED4ext não mexe nos mods que
+dependem deles (`cyber_engine_tweaks/mods` e `red4ext/plugins`).
+
+### Mods que já estavam instalados
+Duas formas de trazer para o ModHub o que você instalou à mão:
+
+1. **Arrastar o zip do mod (a mais precisa).** Se os arquivos do zip já estão no jogo e são
+   idênticos, o app só passa a gerenciar, sem copiar nada. Se havia cards importados partidos
+   do mesmo mod, eles viram um só (herdando vínculo com o Nexus e anotações). Configs e logs
+   que o mod criou dentro da própria pasta também passam a ser dele.
+2. **Importar existentes.** O app procura na pasta do jogo e agrupa o que parece ser do mesmo
+   mod: frameworks (CET, RED4ext, redscript), arquivos com o mesmo nome em pastas diferentes
+   (`archive` + `r6/scripts` + dicas do redscript) e `.xl` junto do `.archive`. O que ele não
+   conseguir agrupar, você junta marcando os itens e clicando em **Juntar selecionados**.
+
+Mods importados podem **parar de ser gerenciados** (somem do ModHub, mas nada é apagado).
 
 ### Nexus Mods
 Com a chave pessoal da API (Configurações), o app descobre o mod pelo nome do arquivo baixado

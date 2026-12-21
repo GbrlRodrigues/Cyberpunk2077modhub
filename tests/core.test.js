@@ -94,6 +94,7 @@ test('desinstalação apaga tudo, inclusive arquivos criados em jogo', async () 
   const zip = await makeZip(root, 'Cet.zip', {
     'bin/x64/plugins/cyber_engine_tweaks/mods/Cet/init.lua': 'lua',
   });
+  await write(game, 'bin/x64/plugins/cyber_engine_tweaks.asi', 'cet instalado');
   const { mod } = await install(mm, zip);
   // O mod gera config e log quando o jogo roda:
   await write(game, 'bin/x64/plugins/cyber_engine_tweaks/mods/Cet/config.json', '{}');
@@ -184,15 +185,15 @@ test('desinstalar mod desligado que tinha sobrescrito outro', async () => {
 
 test('importa mods instalados à mão e depois desinstala limpo', async () => {
   const { game, mm } = await setup();
-  await write(game, 'archive/pc/mod/manual.archive', 'm');
+  await write(game, 'archive/pc/mod/solto.archive', 'm');
   await write(game, 'bin/x64/plugins/cyber_engine_tweaks/mods/Manual/init.lua', 'l');
   await write(game, 'r6/scripts/ManualReds/x.reds', 'r');
   const found = await mm.scanUnmanaged();
-  assert.deepStrictEqual(found.map((f) => f.name).sort(), ['Manual', 'ManualReds', 'manual']);
+  assert.deepStrictEqual(found.map((f) => f.name).sort(), ['Manual', 'ManualReds', 'solto']);
   const mods = await mm.adopt(found);
   assert.strictEqual((await mm.scanUnmanaged()).length, 0, 'já importados não aparecem de novo');
   for (const m of mods) await mm.uninstall(m.id);
-  assert.ok(!has(game, 'archive/pc/mod/manual.archive'));
+  assert.ok(!has(game, 'archive/pc/mod/solto.archive'));
   assert.ok(!has(game, 'bin/x64/plugins/cyber_engine_tweaks/mods/Manual'));
   assert.ok(!has(game, 'r6/scripts/ManualReds'));
 });
@@ -204,4 +205,144 @@ test('instala a partir de uma pasta (copia, não move a origem)', async () => {
   await install(mm, src);
   assert.ok(has(game, 'archive/pc/mod/p.archive'));
   assert.ok(has(src, 'archive/pc/mod/p.archive'));
+});
+
+// ---------- importação agrupada, frameworks e reconhecimento pelo zip ----------
+
+/** Simula um mod "instalado à mão": extrai o zip direto na pasta do jogo. */
+function handInstall(zip, game) {
+  execFileSync(bin, ['x', '-y', `-o${game}`, zip], { stdio: 'ignore' });
+}
+
+async function frameworkZips(root) {
+  return {
+    cet: await makeZip(root, 'CyberEngineTweaks_1_39_2.zip', {
+      'bin/x64/plugins/cyber_engine_tweaks.asi': 'asi',
+      'bin/x64/version.dll': 'v',
+      'bin/x64/global.ini': 'g',
+      'bin/x64/plugins/cyber_engine_tweaks/fonts/a.ttf': 'f',
+    }),
+    red4ext: await makeZip(root, 'RED4ext_1.32.3.zip', { 'bin/x64/winmm.dll': 'w', 'red4ext/RED4ext.dll': 'r' }),
+    redscript: await makeZip(root, 'redscript_0.5.32.zip', {
+      'engine/tools/scc.exe': 's',
+      'engine/config/base/scripts.ini': 'i',
+      'r6/config/cybercmd/scc.toml': 't',
+    }),
+    equip: await makeZip(root, 'Equipment-EX_1.3.3.zip', {
+      'archive/pc/mod/EquipmentEx.archive': 'a',
+      'archive/pc/mod/EquipmentEx.archive.xl': 'x',
+      'r6/config/redsUserHints/EquipmentEx.toml': 'h',
+      'r6/scripts/EquipmentEx/EquipmentEx.reds': 'r',
+    }),
+    tweakxl: await makeZip(root, 'TweakXL_1.13.0.zip', { 'red4ext/plugins/TweakXL/TweakXL.dll': 'd' }),
+    cetmod: await makeZip(root, 'CetMod.zip', { 'bin/x64/plugins/cyber_engine_tweaks/mods/CetMod/init.lua': 'l' }),
+  };
+}
+
+test('importação agrupa por nome e reconhece CET, RED4ext e redscript', async () => {
+  const { root, game, mm } = await setup();
+  const z = await frameworkZips(root);
+  for (const zip of Object.values(z)) handInstall(zip, game);
+  await write(game, 'bin/x64/plugins/cyber_engine_tweaks/bindings.json', '{}'); // criado pelo CET em uso
+  const found = await mm.scanUnmanaged();
+  const byName = Object.fromEntries(found.map((f) => [f.name, f]));
+  assert.deepStrictEqual(Object.keys(byName).sort(), ['CetMod', 'Cyber Engine Tweaks', 'EquipmentEx', 'RED4ext', 'TweakXL', 'redscript']);
+  assert.strictEqual(byName.EquipmentEx.files.length, 4, 'archive + .xl + scripts + dica do redscript');
+  assert.ok(byName['Cyber Engine Tweaks'].files.includes('bin/x64/plugins/cyber_engine_tweaks/bindings.json'));
+  assert.ok(!byName['Cyber Engine Tweaks'].files.some((f) => f.includes('/mods/')), 'mods do CET não são do CET');
+  assert.ok(!byName.RED4ext.files.some((f) => f.includes('/plugins/')), 'plugins não são do RED4ext');
+});
+
+test('desinstalar o CET não apaga os mods de CET nem os plugins do RED4ext', async () => {
+  const { root, game, mm } = await setup();
+  const z = await frameworkZips(root);
+  const { mod: cet } = await install(mm, z.cet);
+  const { mod: r4 } = await install(mm, z.red4ext);
+  await install(mm, z.cetmod);
+  await install(mm, z.tweakxl);
+  await write(game, 'bin/x64/plugins/cyber_engine_tweaks/bindings.json', '{}');
+  await write(game, 'red4ext/logs/red4ext.log', 'log');
+  await mm.uninstall(cet.id);
+  await mm.uninstall(r4.id);
+  assert.ok(!has(game, 'bin/x64/plugins/cyber_engine_tweaks.asi'));
+  assert.ok(!has(game, 'bin/x64/plugins/cyber_engine_tweaks/bindings.json'), 'config do CET some');
+  assert.ok(!has(game, 'red4ext/logs'), 'log do RED4ext some');
+  assert.ok(has(game, 'bin/x64/plugins/cyber_engine_tweaks/mods/CetMod/init.lua'), 'mod de CET fica');
+  assert.ok(has(game, 'red4ext/plugins/TweakXL/TweakXL.dll'), 'plugin fica');
+});
+
+test('arrastar o zip de um mod já instalado junta os cards importados, sem copiar', async () => {
+  const { root, game, mm } = await setup();
+  const z = await frameworkZips(root);
+  handInstall(z.equip, game);
+  // Importação manual partida em dois (como na versão antiga)
+  const found = await mm.scanUnmanaged();
+  const eq = found.find((f) => f.name === 'EquipmentEx');
+  await mm.adopt([
+    { name: 'EquipmentEx', kinds: ['archive'], files: eq.files.filter((f) => f.startsWith('archive/')) },
+    { name: 'Equipment-EX', kinds: ['redscript'], files: eq.files.filter((f) => !f.startsWith('archive/')) },
+  ]);
+  const [a, b] = await mm.listMods();
+  await mm.updateMod(b.id, { notes: 'meus comandos', nexus: { modId: 6940, status: 'ok', name: 'Equipment-EX' } });
+  const before = fs.statSync(path.join(game, 'archive/pc/mod/EquipmentEx.archive')).mtimeMs;
+
+  const plan = await mm.prepareInstall(z.equip);
+  assert.strictEqual(plan.conflicts.length, 0, 'idêntico não é conflito');
+  assert.strictEqual(plan.absorb.count, 4);
+  assert.strictEqual(plan.absorb.mods.length, 2);
+  const mod = await mm.commitInstall(plan.planId);
+
+  const mods = await mm.listMods();
+  assert.strictEqual(mods.length, 1, 'os dois cards viraram um');
+  assert.strictEqual(mod.name, 'Equipment-EX');
+  assert.strictEqual(mod.files.length, 4);
+  assert.strictEqual(mod.notes, 'meus comandos', 'anotações herdadas');
+  assert.strictEqual(mod.nexus.modId, 6940, 'vínculo com o Nexus herdado');
+  assert.deepStrictEqual(mod.mergedFrom.sort(), ['Equipment-EX', 'EquipmentEx']);
+  assert.strictEqual(fs.statSync(path.join(game, 'archive/pc/mod/EquipmentEx.archive')).mtimeMs, before, 'arquivo não foi tocado');
+
+  await mm.uninstall(mod.id);
+  assert.ok(!has(game, 'archive/pc/mod/EquipmentEx.archive'));
+  assert.ok(!has(game, 'r6/scripts/EquipmentEx'));
+  assert.ok(!has(game, 'r6/config/redsUserHints/EquipmentEx.toml'));
+});
+
+test('zip de mod instalado à mão (sem importar) também é reconhecido', async () => {
+  const { root, game, mm } = await setup();
+  const z = await frameworkZips(root);
+  handInstall(z.cet, game);
+  await write(game, 'bin/x64/plugins/cyber_engine_tweaks/bindings.json', '{}');
+  const plan = await mm.prepareInstall(z.cet);
+  assert.strictEqual(plan.conflicts.length, 0);
+  assert.strictEqual(plan.absorb.handInstalled, 4);
+  const mod = await mm.commitInstall(plan.planId);
+  assert.strictEqual(mod.name, 'CyberEngineTweaks');
+  assert.ok(mod.ownedDirs.includes('bin/x64/plugins/cyber_engine_tweaks'));
+  await mm.uninstall(mod.id);
+  assert.ok(!has(game, 'bin/x64/plugins/cyber_engine_tweaks'), 'pasta do CET some por inteiro, com a config');
+  assert.ok(!has(game, 'bin/x64/version.dll'));
+  assert.ok(has(game, 'bin/x64/Cyberpunk2077.exe'));
+});
+
+test('zip com versão diferente substitui o que estava à mão e restaura ao desinstalar', async () => {
+  const { root, game, mm } = await setup();
+  await write(game, 'r6/scripts/Old/x.reds', 'VERSAO ANTIGA');
+  const zip = await makeZip(root, 'Old_2.0.zip', { 'r6/scripts/Old/x.reds': 'VERSAO NOVA' });
+  const plan = await mm.prepareInstall(zip);
+  assert.strictEqual(plan.conflicts.length, 1);
+  assert.strictEqual(plan.absorb.count, 0);
+  const mod = await mm.commitInstall(plan.planId);
+  assert.ok(!mod.ownedDirs.includes('r6/scripts/Old'), 'não é dono da pasta: havia arquivos de antes');
+  await mm.uninstall(mod.id);
+  assert.strictEqual(read(game, 'r6/scripts/Old/x.reds'), 'VERSAO ANTIGA');
+});
+
+test('parar de gerenciar não apaga nada', async () => {
+  const { game, mm } = await setup();
+  await write(game, 'archive/pc/mod/keep.archive', 'k');
+  const [mod] = await mm.adopt(await mm.scanUnmanaged());
+  await mm.forget(mod.id);
+  assert.strictEqual((await mm.listMods()).length, 0);
+  assert.ok(has(game, 'archive/pc/mod/keep.archive'));
+  assert.strictEqual((await mm.scanUnmanaged()).length, 1, 'volta a aparecer para importar');
 });

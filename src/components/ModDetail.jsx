@@ -8,6 +8,8 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState(mod.notes || '');
   const [confirmUninstall, setConfirmUninstall] = useState(false);
+  const [confirmForget, setConfirmForget] = useState(false);
+  const [relink, setRelink] = useState(false);
   const [enableConflicts, setEnableConflicts] = useState(null);
 
   useEffect(() => setNotes(mod.notes || ''), [mod.id]);
@@ -95,6 +97,11 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
                   Abrir no Nexus
                 </a>
               )}
+              {nx?.status === 'ok' && hasApiKey && !relink && (
+                <button className="ghost-btn" onClick={() => setRelink(true)} title="Vincular a outra página do Nexus">
+                  Trocar vínculo
+                </button>
+              )}
               {nx?.modId && hasApiKey && (
                 <button className="ghost-btn" disabled={busy} onClick={() => run(() => api.mods.refreshNexus(mod.id), 'Informações atualizadas.')}>
                   Atualizar informações
@@ -103,6 +110,11 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
               <button className="ghost-btn" onClick={() => api.mods.openFolder(mod.id)}>
                 Mostrar arquivos
               </button>
+              {mod.source === 'importado' && mod.enabled && (
+                <button className="ghost-btn" disabled={busy} onClick={() => setConfirmForget(true)} title="Remove do ModHub sem apagar arquivos">
+                  Parar de gerenciar
+                </button>
+              )}
               <button className="danger-btn" disabled={busy} onClick={() => setConfirmUninstall(true)}>
                 Desinstalar
               </button>
@@ -110,10 +122,12 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
           </div>
         </div>
 
-        {(!nx || nx.status !== 'ok') && (
+        {(!nx || nx.status !== 'ok' || relink) && (
           <div className="link-box">
             <div>
-              <strong>{nx?.status === 'falhou' ? 'Não consegui buscar os dados no Nexus.' : 'Mod sem vínculo com o Nexus.'}</strong>
+              <strong>
+                {relink ? 'Vincular a outra página do Nexus.' : nx?.status === 'falhou' ? 'Não consegui buscar os dados no Nexus.' : 'Mod sem vínculo com o Nexus.'}
+              </strong>
               <span className="muted">
                 {hasApiKey
                   ? ' Cole o link da página do mod para buscar capa, categoria e descrição.'
@@ -123,7 +137,14 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
             {hasApiKey && (
               <div className="link-row">
                 <input placeholder="https://www.nexusmods.com/cyberpunk2077/mods/…" value={link} onChange={(e) => setLink(e.target.value)} />
-                <button className="pill-btn small" disabled={!link || busy} onClick={() => run(() => api.mods.linkNexus(mod.id, link), 'Vinculado ao Nexus.')}>
+                <button className="pill-btn small" disabled={!link || busy} onClick={() =>
+                    run(async () => {
+                      await api.mods.linkNexus(mod.id, link);
+                      setRelink(false);
+                      setLink('');
+                    }, 'Vinculado ao Nexus.')
+                  }
+                >
                   VINCULAR
                 </button>
               </div>
@@ -177,6 +198,21 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
             onConfirm={() => {
               setConfirmUninstall(false);
               uninstall();
+            }}
+          />
+        )}
+        {confirmForget && (
+          <Confirm
+            title="Parar de gerenciar?"
+            text="O mod sai do ModHub, mas nenhum arquivo é apagado do jogo. Ele volta a aparecer em Importar existentes, e você pode arrastar o zip dele para reconhecê-lo direito."
+            confirmLabel="PARAR DE GERENCIAR"
+            onCancel={() => setConfirmForget(false)}
+            onConfirm={() => {
+              setConfirmForget(false);
+              run(async () => {
+                await api.mods.forget(mod.id);
+                onClose();
+              }, 'O ModHub parou de gerenciar este mod.');
             }}
           />
         )}

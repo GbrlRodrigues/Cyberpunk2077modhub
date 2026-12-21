@@ -61,6 +61,9 @@ export default function DownloadsPage({ activity, notify, onOpenMod, gameReady }
           )}
           {a.status === 'aguardando' && a.plan && (
             <div className="activity-confirm">
+              {a.plan.absorb?.count > 0 && (
+                <p className="muted small">{a.plan.absorb.count} arquivo(s) idênticos já estavam no jogo e só serão reconhecidos, sem copiar.</p>
+              )}
               <ConflictList conflicts={a.plan.conflicts} intro={`Este mod (${a.plan.fileCount} arquivo(s), ${formatSize(a.plan.size)}) vai substituir arquivos de:`} />
               <div className="dialog-actions">
                 <button className="ghost-btn" onClick={() => run(() => api.install.cancel(a.id))}>

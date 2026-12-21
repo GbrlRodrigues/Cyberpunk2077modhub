@@ -32,12 +32,17 @@ const PROTECTED = new Set(
   ].map(keyOf),
 );
 
+/** Pastas que só existem por causa de mods: apagadas quando ficam vazias. */
+const MOD_ONLY_DIRS = ['red4ext', 'bin/x64/plugins', 'r6/tweaks', 'r6/config/redsUserHints', 'r6/config/cybercmd', 'engine/tools'];
+
 const DOC_EXT = new Set(['.txt', '.md', '.pdf', '.jpg', '.jpeg', '.png', '.webp', '.gif', '.url', '.html', '.htm', '.rtf', '.docx']);
 
 /** Tipo do mod a partir de um caminho instalado. */
 function kindOf(rel) {
   const k = keyOf(rel);
-  if (k.startsWith(keyOf(CET_MODS) + '/')) return 'cet';
+  if (k.startsWith('bin/x64/plugins/cyber_engine_tweaks')) return 'cet';
+  if (k.startsWith('engine/tools/scc') || k.startsWith('r6/config/cybercmd/')) return 'redscript';
+  if (k.startsWith('r6/config/redsusershints/')) return null; // arquivo auxiliar, não define o tipo
   if (k.startsWith('red4ext/')) return 'red4ext';
   if (k.startsWith('r6/scripts/')) return 'redscript';
   if (k.startsWith('r6/tweaks/')) return 'tweak';
@@ -48,17 +53,44 @@ function kindOf(rel) {
   return 'outro';
 }
 
-/** Se `rel` está dentro de um contêiner, devolve "contêiner/subpasta" (ou null). */
+/** Tipos de um mod a partir dos arquivos; "Binário"/"Outro" só aparecem se não houver nada melhor. */
+function kindsOf(rels) {
+  const all = [...new Set(rels.map(kindOf).filter(Boolean))];
+  const main = all.filter((k) => !['bin', 'outro', 'engine'].includes(k));
+  return main.length ? main : all;
+}
+
+/**
+ * Pastas inteiras de frameworks. Os contêineres dentro delas
+ * (cyber_engine_tweaks/mods, red4ext/plugins) pertencem a outros mods.
+ */
+const FRAMEWORK_DIRS = ['bin/x64/plugins/cyber_engine_tweaks', 'red4ext'];
+
+/**
+ * Se `rel` está dentro de um contêiner, devolve "contêiner/subpasta";
+ * se está numa pasta de framework, devolve a pasta do framework (ou null).
+ */
 function ownedDirCandidate(rel) {
   const k = keyOf(rel);
   for (const c of CONTAINERS) {
     const ck = keyOf(c);
     if (k.startsWith(ck + '/')) {
       const rest = toRel(rel).slice(c.length + 1).split('/');
-      if (rest.length >= 2) return `${c}/${rest[0]}`;
+      return rest.length >= 2 ? `${c}/${rest[0]}` : null;
     }
   }
+  for (const fw of FRAMEWORK_DIRS) if (k.startsWith(keyOf(fw) + '/')) return fw;
   return null;
+}
+
+/** `rel` está num contêiner que fica dentro de `dir` (ex.: CET/mods dentro da pasta do CET)? */
+function inNestedContainer(rel, dir) {
+  const dk = keyOf(dir) + '/';
+  const k = keyOf(rel);
+  return CONTAINERS.some((c) => {
+    const ck = keyOf(c);
+    return ck.startsWith(dk) && k.startsWith(ck + '/');
+  });
 }
 
 async function listDir(dir) {
@@ -202,38 +234,128 @@ function sanitizeName(name) {
   return String(name || 'mod').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'mod';
 }
 
+/** Nome normalizado para agrupar arquivos do mesmo mod em pastas diferentes. */
+function groupKey(name) {
+  return String(name)
+    .toLowerCase()
+    .replace(/\.(archive\.xl|archive|xl|toml|reds|yaml|yml)$/, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/** Frameworks que não ficam em pastas de mods: reconhecidos por um arquivo-assinatura. */
+const FRAMEWORKS = [
+  {
+    name: 'Cyber Engine Tweaks',
+    kind: 'cet',
+    signature: 'bin/x64/plugins/cyber_engine_tweaks.asi',
+    files: ['bin/x64/plugins/cyber_engine_tweaks.asi', 'bin/x64/version.dll', 'bin/x64/global.ini', 'bin/x64/LICENSE', 'bin/x64/LICENSE-EXCEPTION', 'bin/x64/LICENSE-MIT'],
+    dir: 'bin/x64/plugins/cyber_engine_tweaks',
+  },
+  {
+    name: 'RED4ext',
+    kind: 'red4ext',
+    signature: 'red4ext/RED4ext.dll',
+    files: ['bin/x64/winmm.dll'],
+    dir: 'red4ext',
+  },
+  {
+    name: 'redscript',
+    kind: 'redscript',
+    signature: 'engine/tools/scc.exe',
+    files: ['engine/tools/scc.exe', 'engine/tools/scc_lib.dll', 'engine/config/base/scripts.ini', 'r6/config/cybercmd/scc.toml'],
+    dir: null,
+  },
+];
+
 /**
- * Lista "entradas" de mods presentes no jogo (para importar mods instalados à mão).
- * Cada entrada é uma subpasta de contêiner ou um arquivo solto em archive/pc/mod.
+ * Lista os mods presentes no jogo (para importar mods instalados à mão),
+ * agrupando o que parece ser do mesmo mod.
+ * Cada item: { id, name, kinds, files, rels, ownedDirs }
  */
 async function scanGame(gameDir) {
-  const entries = [];
-  const add = async (rel, kind, isDir) => {
-    const full = path.join(gameDir, rel);
-    const files = isDir ? (await walkFiles(full)).map((f) => `${rel}/${f}`) : [rel];
-    if (files.length) entries.push({ rel, kind, isDir, files });
+  const groups = new Map();
+  const claimed = new Set();
+  const group = (key, name) => {
+    if (!groups.has(key)) groups.set(key, { id: key, names: [], kinds: new Set(), files: [], rels: [], ownedDirs: [] });
+    const g = groups.get(key);
+    if (name && !g.names.includes(name)) g.names.push(name);
+    return g;
+  };
+  const addFiles = (g, files) => {
+    for (const f of files) {
+      const k = keyOf(f);
+      if (claimed.has(k)) continue;
+      claimed.add(k);
+      g.files.push(f);
+    }
   };
 
-  for (const e of await listDir(path.join(gameDir, 'archive/pc/mod'))) {
-    const rel = `archive/pc/mod/${e.name}`;
-    if (e.isDirectory()) await add(rel, 'archive', true);
-    else if (/\.(archive|xl)$/i.test(e.name)) await add(rel, 'archive', false);
+  // 1) Frameworks
+  for (const fw of FRAMEWORKS) {
+    if (!(await exists(path.join(gameDir, fw.signature)))) continue;
+    const g = group(`fw:${fw.name}`, fw.name);
+    g.kinds.add(fw.kind);
+    const files = [];
+    for (const f of fw.files) if (await exists(path.join(gameDir, f))) files.push(f);
+    if (fw.dir) {
+      for (const f of await walkFiles(path.join(gameDir, fw.dir))) {
+        const rel = `${fw.dir}/${f}`;
+        if (!inNestedContainer(rel, fw.dir)) files.push(rel);
+      }
+      g.ownedDirs.push(fw.dir);
+    }
+    addFiles(g, files);
+    g.rels.push(fw.dir || fw.signature);
   }
-  const groups = [
+
+  // 2) Pastas de mods
+  const containers = [
     ['mods', 'redmod'],
     [CET_MODS, 'cet'],
     ['r6/scripts', 'redscript'],
     ['r6/tweaks', 'tweak'],
     ['red4ext/plugins', 'red4ext'],
+    ['archive/pc/mod', 'archive'],
   ];
-  for (const [dir, kind] of groups) {
+  for (const [dir, kind] of containers) {
     for (const e of await listDir(path.join(gameDir, dir))) {
       const rel = `${dir}/${e.name}`;
-      if (e.isDirectory()) await add(rel, kind, true);
-      else if (e.isFile() && !/\.(log|txt|md)$/i.test(e.name)) await add(rel, kind, false);
+      let files;
+      if (e.isDirectory()) files = (await walkFiles(path.join(gameDir, rel))).map((f) => `${rel}/${f}`);
+      else if (!e.isFile()) continue;
+      else if (kind === 'archive' && !/\.(archive|xl)$/i.test(e.name)) continue;
+      else if (kind !== 'archive' && /\.(log|txt|md)$/i.test(e.name)) continue;
+      else files = [rel];
+      if (!files.length) continue;
+      const g = group(groupKey(e.name), e.name.replace(/\.(archive\.xl|archive|xl)$/i, ''));
+      g.kinds.add(kind);
+      g.rels.push(rel);
+      if (e.isDirectory()) g.ownedDirs.push(rel);
+      addFiles(g, files);
     }
   }
-  return entries;
+
+  // 3) Arquivos companheiros (dicas do redscript) só entram se o mod existir
+  for (const e of await listDir(path.join(gameDir, 'r6/config/redsUserHints'))) {
+    if (!e.isFile()) continue;
+    const g = groups.get(groupKey(e.name));
+    if (!g) continue;
+    const rel = `r6/config/redsUserHints/${e.name}`;
+    addFiles(g, [rel]);
+    g.rels.push(rel);
+  }
+
+  return [...groups.values()]
+    .filter((g) => g.files.length)
+    .map((g) => ({
+      id: g.id,
+      // Prefere o nome mais legível (com espaços), senão o primeiro encontrado.
+      name: sanitizeName(g.names.find((n) => /\s/.test(n)) || g.names[0] || g.id),
+      kinds: [...g.kinds],
+      files: g.files,
+      rels: g.rels,
+      ownedDirs: g.ownedDirs,
+    }));
 }
 
 module.exports = {
@@ -242,7 +364,11 @@ module.exports = {
   CONTAINERS,
   PROTECTED,
   kindOf,
+  kindsOf,
+  FRAMEWORK_DIRS,
+  MOD_ONLY_DIRS,
   ownedDirCandidate,
+  inNestedContainer,
   detectLayout,
   scanGame,
   sanitizeName,

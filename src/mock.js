@@ -84,6 +84,7 @@ export function createMock() {
       enable: (id) => wait((find(id).enabled = true)).then(emitMods),
       disable: (id) => wait((find(id).enabled = false)).then(emitMods),
       uninstall: (id) => wait((mods = mods.filter((m) => m.id !== id))).then(emitMods),
+      forget: (id) => wait((mods = mods.filter((m) => m.id !== id))).then(emitMods),
       linkNexus: (id) => wait(find(id)),
       refreshNexus: (id) => wait(find(id)),
       openFolder: () => wait(),
@@ -103,7 +104,14 @@ export function createMock() {
       onUpdate: (f) => (listeners.activity.add(f), () => listeners.activity.delete(f)),
     },
     scan: {
-      unmanaged: () => wait([{ rel: 'archive/pc/mod/manual.archive', name: 'manual', kind: 'archive', files: ['archive/pc/mod/manual.archive'] }]),
+      unmanaged: () =>
+        wait([
+          { id: 'fw:Cyber Engine Tweaks', name: 'Cyber Engine Tweaks', kinds: ['cet'], files: Array(23).fill('x'), rels: ['bin/x64/plugins/cyber_engine_tweaks'] },
+          { id: 'fw:RED4ext', name: 'RED4ext', kinds: ['red4ext'], files: Array(5).fill('x'), rels: ['red4ext'] },
+          { id: 'equipmentex', name: 'EquipmentEx', kinds: ['redscript', 'archive'], files: Array(7).fill('x'), rels: ['r6/scripts/EquipmentEx', 'archive/pc/mod/EquipmentEx.archive', 'archive/pc/mod/EquipmentEx.archive.xl', 'r6/config/redsUserHints/EquipmentEx.toml'] },
+          { id: 'zmod', name: 'ZMod_NativeIconicReworksCollection', kinds: ['tweak', 'archive'], files: Array(15).fill('x'), rels: ['r6/tweaks/ZMod_NativeIconicReworksCollection', 'archive/pc/mod/ZMod_NativeIconicReworksCollection.xl'] },
+          { id: 'native', name: 'Native Weapons Iconic Reworks Collection', kinds: ['archive'], files: ['x'], rels: ['archive/pc/mod/Native Weapons Iconic Reworks Collection.archive'] },
+        ]),
       adopt: () => wait([]),
     },
     game: { launch: () => wait(new Date().toISOString()) },

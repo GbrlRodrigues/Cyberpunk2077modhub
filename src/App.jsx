@@ -22,7 +22,7 @@ export default function App() {
 
   const notify = useCallback((text, kind = 'ok') => {
     const id = Math.random();
-    setToasts((t) => [...t, { id, text, kind }]);
+    setToasts((t) => [...t, { id, text, kind }].slice(-3));
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 6000 : 3500);
   }, []);
 
