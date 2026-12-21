@@ -1,0 +1,61 @@
+// Ícones em SVG (sem dependências externas).
+const base = { width: 30, height: 30, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' };
+
+export const GearIcon = (p) => (
+  <svg {...base} {...p} fill="currentColor" stroke="none">
+    <path d="M10.3 2h3.4l.5 2.6a7.9 7.9 0 0 1 1.9.8l2.2-1.5 2.4 2.4-1.5 2.2c.4.6.6 1.2.8 1.9l2.6.5v3.4l-2.6.5a7.9 7.9 0 0 1-.8 1.9l1.5 2.2-2.4 2.4-2.2-1.5a7.9 7.9 0 0 1-1.9.8l-.5 2.6h-3.4l-.5-2.6a7.9 7.9 0 0 1-1.9-.8l-2.2 1.5-2.4-2.4 1.5-2.2a7.9 7.9 0 0 1-.8-1.9L2 13.7v-3.4l2.6-.5c.2-.7.4-1.3.8-1.9L3.9 5.7l2.4-2.4 2.2 1.5c.6-.4 1.2-.6 1.9-.8L10.3 2Zm1.7 6.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" />
+  </svg>
+);
+
+export const HomeIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="M3 11 12 3l9 8" />
+    <path d="M5 10v10h5v-6h4v6h5V10" />
+  </svg>
+);
+
+export const GridIcon = (p) => (
+  <svg {...base} {...p}>
+    <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+    <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+    <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+    <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+  </svg>
+);
+
+export const DownloadIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="M12 3v12" />
+    <path d="m7 10 5 5 5-5" />
+    <path d="M4 17v3h16v-3" />
+  </svg>
+);
+
+export const DatabaseIcon = (p) => (
+  <svg {...base} {...p} strokeWidth={1.3} fill="currentColor" stroke="#2a2300">
+    {/* discos desenhados de baixo para cima, para as bordas aparecerem */}
+    <path d="M4 14.5v4c0 1.7 3.6 3 8 3s8-1.3 8-3v-4c0 1.7-3.6 3-8 3s-8-1.3-8-3Z" />
+    <path d="M4 10v4.5c0 1.7 3.6 3 8 3s8-1.3 8-3V10c0 1.7-3.6 3-8 3s-8-1.3-8-3Z" />
+    <path d="M4 5.5V10c0 1.7 3.6 3 8 3s8-1.3 8-3V5.5c0 1.7-3.6 3-8 3s-8-1.3-8-3Z" />
+    <ellipse cx="12" cy="5.5" rx="8" ry="3" />
+  </svg>
+);
+
+export const SearchIcon = (p) => (
+  <svg {...base} {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-4-4" />
+  </svg>
+);
+
+export const CloseIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+);
+
+export const PuzzleIcon = (p) => (
+  <svg {...base} {...p} strokeWidth={1.4}>
+    <path d="M9 4h3.5a1.8 1.8 0 1 1 3 0H19v4.5a1.8 1.8 0 1 1 0 3V16h-3.5a1.8 1.8 0 1 0-3 0H9v-3.5a1.8 1.8 0 1 0 0-3Z" />
+  </svg>
+);
