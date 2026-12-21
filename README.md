@@ -20,6 +20,10 @@ npm start
 Na primeira vez o app abre nas **Configurações**: escolha a pasta do jogo (a que tem
 `bin`, `archive` e `r6`). O executável é preenchido sozinho.
 
+Depois disso, para abrir no dia a dia, é só dar dois cliques em **`Iniciar ModHub.bat`**
+(dá para criar um atalho dele na área de trabalho). A janelinha preta que aparece minimizada
+é o app rodando: não feche ela enquanto estiver usando.
+
 Para atualizar depois: `git pull` e `npm install`.
 
 > ⚠️ **Antes do primeiro uso, faça backup** das pastas `archive/pc/mod`, `bin`, `r6`,
