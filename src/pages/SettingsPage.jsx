@@ -294,7 +294,7 @@ export default function SettingsPage({ settings, setSettings, notify }) {
         </Field>
       </section>
 
-      {version && <p className="muted small version">{t('set.version', { v: version })}</p>}
+      <AppUpdate version={version} />
     </div>
   );
 }
@@ -308,5 +308,55 @@ function Field({ label, hint, children }) {
       </div>
       <div className="field-control">{children}</div>
     </div>
+  );
+}
+
+/** Versão do app e atualização automática, com o andamento visível. */
+function AppUpdate({ version }) {
+  const t = useT();
+  const [st, setSt] = useState({ state: 'idle' });
+  useEffect(() => {
+    api.app?.updateStatus?.().then(setSt).catch(() => {});
+    return api.app?.onUpdateStatus?.((s) => setSt((cur) => ({ ...cur, ...s })));
+  }, []);
+  const text = {
+    idle: t('upd.app.idle'),
+    dev: t('upd.app.dev'),
+    checking: t('upd.app.checking'),
+    latest: t('upd.app.latest'),
+    downloading: t('upd.app.downloading', { v: st.version || '', p: st.percent ?? 0 }),
+    ready: t('upd.app.ready', { v: st.version || '' }),
+    error: t('upd.app.error', { msg: st.message || '' }),
+  }[st.state];
+  return (
+    <section className="settings-section">
+      <h3>{t('upd.app.title')}</h3>
+      <div className="field">
+        <div className="field-label">
+          <span>{t('set.version', { v: version || '…' })}</span>
+          {st.log && <small className="muted mono">{st.log}</small>}
+        </div>
+        <div className="field-control">
+          <div className="path-row">
+            <span className={st.state === 'error' ? 'err-text' : ''}>{text}</span>
+            <div className="toolbar-spacer" />
+            {st.state === 'ready' ? (
+              <button className="pill-btn small" onClick={() => api.app.installUpdate()}>
+                {t('update.restart')}
+              </button>
+            ) : (
+              <button className="ghost-btn" disabled={['checking', 'downloading', 'dev'].includes(st.state)} onClick={() => api.app.checkUpdate().catch(() => {})}>
+                {t('upd.app.check')}
+              </button>
+            )}
+          </div>
+          {st.state === 'downloading' && (
+            <div className="progress">
+              <div className="progress-fill" style={{ width: `${st.percent || 0}%` }} />
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }

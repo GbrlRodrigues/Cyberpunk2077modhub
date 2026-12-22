@@ -1,5 +1,6 @@
 import { GearIcon, HomeIcon, GridIcon, DownloadIcon, ToolsIcon } from './Icons.jsx';
-import { formatSize, timeAgo } from '../api.js';
+import { useEffect, useState } from 'react';
+import { api, formatSize, timeAgo } from '../api.js';
 import { useT } from '../i18n.js';
 
 export function TopBar({ page, setPage, stats, busyCount, toolsAlert }) {
@@ -43,6 +44,8 @@ export function TopBar({ page, setPage, stats, busyCount, toolsAlert }) {
 
 export function BottomBar({ settings, onLaunch, launching, update, onUpdate }) {
   const t = useT();
+  const [dl, setDl] = useState(null);
+  useEffect(() => api.app?.onUpdateStatus?.((st) => setDl(st.state === 'downloading' ? st : null)), []);
   const ready = settings.gameDir && settings.exePath;
   return (
     <footer className="bottombar">
@@ -54,6 +57,8 @@ export function BottomBar({ settings, onLaunch, launching, update, onUpdate }) {
               {t('update.restart')}
             </button>
           </span>
+        ) : dl ? (
+          <span>{t('upd.app.downloading', { v: dl.version || '', p: dl.percent ?? 0 })}</span>
         ) : !settings.gameDir ? (
           <span className="warn">{t('bottom.configure')}</span>
         ) : (

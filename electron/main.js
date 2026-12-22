@@ -405,6 +405,12 @@ function registerIpc() {
   handle('update:install', async () => {
     if (updater) updater.quitAndInstall();
   });
+  handle('update:check', async () => {
+    if (!updater) return updateStatus;
+    checkForAppUpdate();
+    return updateStatus;
+  });
+  handle('update:status', async () => ({ ...updateStatus, log: updaterLog() }));
 
   handle('mods:list', async () => manager.listMods());
   handle('mods:stats', async () => manager.stats());
@@ -644,17 +650,53 @@ async function startupChecks() {
 // ---------- atualização automática (só no app instalado) ----------
 
 let updater = null;
+let updateStatus = { state: 'idle' };
+const updaterLog = () => path.join(app.getPath('userData'), 'updater.log');
+
+function setUpdateStatus(patch) {
+  updateStatus = { ...updateStatus, ...patch, at: new Date().toISOString() };
+  send('update:status', updateStatus);
+  const line = `[${updateStatus.at}] ${updateStatus.state}${patch.version ? ` ${patch.version}` : ''}${patch.percent != null ? ` ${patch.percent}%` : ''}${patch.message ? ` ${patch.message}` : ''}\n`;
+  if (patch.percent == null || patch.percent % 25 === 0) fs.promises.appendFile(updaterLog(), line).catch(() => {});
+}
+
+function checkForAppUpdate() {
+  if (!updater) return;
+  updater
+    .checkForUpdates()
+    .then((r) => {
+      // Sem resultado = o atualizador pulou a verificação (ex.: app não instalado pelo instalador).
+      if (!r) setUpdateStatus({ state: 'error', message: 'atualizador inativo neste app (instale pelo .exe das Releases)' });
+    })
+    .catch((err) => setUpdateStatus({ state: 'error', message: err?.message || String(err) }));
+}
+
 function setupUpdater() {
-  if (!app.isPackaged) return;
+  if (!app.isPackaged) {
+    updateStatus = { state: 'dev' };
+    return;
+  }
   try {
     ({ autoUpdater: updater } = require('electron-updater'));
     updater.autoDownload = true;
     updater.autoInstallOnAppQuit = true;
-    updater.on('update-downloaded', (info) => send('update:ready', { version: info.version }));
-    updater.on('error', () => {});
-    updater.checkForUpdates().catch(() => {});
-  } catch {
+    updater.on('checking-for-update', () => setUpdateStatus({ state: 'checking', message: null }));
+    updater.on('update-not-available', () => setUpdateStatus({ state: 'latest', message: null, percent: null }));
+    updater.on('update-available', (info) => setUpdateStatus({ state: 'downloading', version: info.version, percent: 0 }));
+    updater.on('download-progress', (p) => setUpdateStatus({ state: 'downloading', percent: Math.floor(p.percent) }));
+    updater.on('update-downloaded', (info) => {
+      setUpdateStatus({ state: 'ready', version: info.version, percent: 100 });
+      send('update:ready', { version: info.version });
+    });
+    updater.on('error', (err) => setUpdateStatus({ state: 'error', message: err?.message || String(err) }));
+    checkForAppUpdate();
+    // Procura de novo a cada 2 horas (o app costuma ficar aberto).
+    setInterval(() => {
+      if (!['downloading', 'ready'].includes(updateStatus.state)) checkForAppUpdate();
+    }, 2 * 3600_000);
+  } catch (err) {
     updater = null;
+    setUpdateStatus({ state: 'error', message: err?.message || String(err) });
   }
 }
 

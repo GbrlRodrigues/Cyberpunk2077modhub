@@ -90,5 +90,8 @@ contextBridge.exposeInMainWorld('modhub', {
     version: () => call('app:version'),
     installUpdate: () => call('update:install'),
     onUpdateReady: (fn) => on('update:ready', fn),
+    checkUpdate: () => call('update:check'),
+    updateStatus: () => call('update:status'),
+    onUpdateStatus: (fn) => on('update:status', fn),
   },
 });

@@ -442,3 +442,5 @@ input[type='range'] { padding: 0; accent-color: var(--accent); flex: 1; max-widt
 .diag-mods { display: flex; flex-wrap: wrap; gap: 6px; }
 .diag-lines { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow-y: auto; }
 .diag-lines li { padding: 4px 0; border-bottom: 1px solid var(--border); word-break: break-word; }
+
+.err-text { color: var(--danger); }
