@@ -354,6 +354,7 @@ input[type='range'] { padding: 0; accent-color: var(--accent); flex: 1; max-widt
 
 /* ---------- v0.4: avisos, atualizações, requisitos, galeria, comandos, ferramentas ---------- */
 .notices { display: flex; flex-direction: column; gap: 6px; padding: 10px 56px 0; background: var(--bg); }
+.notices:empty { padding: 0; }
 .notice {
   display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; font-size: 13px; animation: fadeUp 0.3s var(--ease) both;
   background: color-mix(in srgb, var(--accent) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); 

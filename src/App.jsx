@@ -253,7 +253,7 @@ function NoticeBar({ settings, setSettings, setPage }) {
     });
   if (settings.crashNotice)
     items.push({ kind: 'crash', text: t('notice.crash', { date: formatDate(settings.crashNotice.date, t.locale, true) }), action: () => setPage('tools') });
-  if (!items.length) return null;
+  // Sempre renderiza o contêiner: ele ocupa uma linha fixa do layout (vazia quando não há aviso).
   return (
     <div className="notices">
       {items.map((n) => (
