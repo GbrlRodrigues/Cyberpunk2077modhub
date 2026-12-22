@@ -1,0 +1,93 @@
+{
+  "name": "cyberpunk2077-modhub",
+  "version": "0.3.0",
+  "description": "Gerenciador de mods para Cyberpunk 2077",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "start": "vite build && electron .",
+    "dev": "concurrently -k \"vite\" \"wait-on tcp:5173 && cross-env MODHUB_DEV=1 electron .\"",
+    "build:ui": "vite build",
+    "test": "node --test tests/*.test.js",
+    "dist": "vite build && electron-builder --win",
+    "release": "vite build && electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "7zip-bin": "^5.2.0",
+    "electron-updater": "^6.8.11",
+    "node-7z": "^3.0.0",
+    "node-unrar-js": "^2.0.2"
+  },
+  "devDependencies": {
+    "@fontsource/chakra-petch": "^5.3.1",
+    "@fontsource/orbitron": "^5.3.1",
+    "@fontsource/oswald": "^5.3.1",
+    "@fontsource/oxanium": "^5.3.1",
+    "@fontsource/rajdhani": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "cross-env": "^10.1.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.5",
+    "wait-on": "^9.5.1"
+  },
+  "author": "GbrlRodrigues",
+  "homepage": "https://github.com/GbrlRodrigues/Cyberpunk2077modhub",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GbrlRodrigues/Cyberpunk2077modhub.git"
+  },
+  "build": {
+    "appId": "com.gbrlrodrigues.cp2077modhub",
+    "productName": "Cyberpunk 2077 ModHub",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "dist/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/7zip-bin/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Cyberpunk2077-ModHub-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Cyberpunk 2077 ModHub",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": "dir"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "GbrlRodrigues",
+      "repo": "Cyberpunk2077modhub",
+      "releaseType": "draft"
+    }
+  }
+}

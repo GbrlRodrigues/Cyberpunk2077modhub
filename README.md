@@ -1,0 +1,151 @@
+# Cyberpunk 2077 ModHub
+
+Gerenciador de mods para Cyberpunk 2077, no estilo do Content Manager do Assetto Corsa.
+Instala mods a partir de `.zip`, `.7z`, `.rar` ou pasta, liga e desliga sem apagar,
+desinstala sem deixar lixo e mostra tudo num grid com capa e categoria do Nexus Mods.
+
+> **Status:** v0.3. Veja o [roteiro](#roteiro) para o que vem a seguir.
+
+## Instalação
+
+Baixe o instalador **`Cyberpunk2077-ModHub-Setup-x.y.z.exe`** na página de
+[Releases](https://github.com/GbrlRodrigues/Cyberpunk2077modhub/releases/latest) e rode.
+Ele cria atalhos na área de trabalho e no menu Iniciar.
+
+- O Windows pode mostrar "O Windows protegeu o computador" porque o instalador não tem
+  assinatura digital paga. Clique em **Mais informações → Executar assim mesmo**.
+- **Atualizações são automáticas:** quando sai uma versão nova, o app baixa sozinho e mostra
+  um botão "Reiniciar e atualizar" na barra de baixo.
+- Seus mods e configurações ficam em `%APPDATA%\cyberpunk2077-modhub` e são mantidos ao
+  atualizar ou reinstalar.
+
+Na primeira vez o app abre nas **Configurações**: escolha a pasta do jogo (a que tem
+`bin`, `archive` e `r6`). O executável é preenchido sozinho.
+
+> ⚠️ **Antes do primeiro uso, faça backup** das pastas `archive/pc/mod`, `bin`, `r6`,
+> `red4ext` e `mods` do jogo. O app move e apaga arquivos lá dentro.
+
+### Rodar pelo código (desenvolvimento)
+
+Requisitos: [Node.js](https://nodejs.org) 20+.
+
+```bash
+npm install
+npm start          # ou dois cliques em "Iniciar ModHub.bat"
+npm run dev        # interface com recarregamento automático
+npm test           # testes do núcleo
+npm run dist       # gera o instalador .exe em release/ (no Windows)
+```
+
+### Publicar uma versão nova
+
+Mude `version` no `package.json` e envie para o `main`. O GitHub Actions percebe a versão
+nova, gera o `.exe` e publica a Release; quem já tem o app recebe a atualização.
+
+## Navegação
+
+Os botões **voltar/avançar do mouse** (e Alt+← / Alt+→) navegam entre as páginas como num
+navegador. Com a página de um mod aberta, "voltar" fecha ela.
+
+## Aparência
+
+- **8 temas:** Padrão, Night City, Arasaka, Neon Violeta, Space Pink, Synthwave,
+  Monocromático e Sci-fi Claro.
+- **Fontes:** Orbitron, Rajdhani, Chakra Petch, Space Grotesk e Oxanium, ou **suas próprias
+  fontes** (.ttf/.otf/.woff, de sites como o dafont), com escolha separada para títulos e texto.
+  As fontes próprias ficam só no seu computador.
+- **Idioma:** Português (BR) e English.
+- **Logo e fundo da página inicial:** escolha suas imagens em Configurações → Aparência.
+  Elas ficam só no seu computador (não vão para o repositório). Um logo de duas cores, como
+  o do jogo, é separado em duas camadas e **pintado com as cores do tema**; dá para usar as
+  cores originais também. O fundo recebe um filtro de cor do tema, com intensidade ajustável.
+
+## Como funciona
+
+### Instalação
+Arraste o arquivo para qualquer lugar da janela (ou use **+ Instalar**). O app extrai,
+reconhece a estrutura e copia para a pasta do jogo, anotando cada arquivo que instalou.
+
+Estruturas reconhecidas:
+- Pronto para a raiz (`archive/`, `bin/`, `r6/`, `red4ext/`, `mods/`, `engine/`), inclusive
+  dentro de uma pasta extra (o erro mais comum de zip)
+- Mod de CET solto (pasta com `init.lua`) → `bin/x64/plugins/cyber_engine_tweaks/mods/`
+- REDmod solto (pasta com `info.json`) → `mods/`
+- Arquivos soltos: `.archive`/`.xl` → `archive/pc/mod`, `.reds` → `r6/scripts`,
+  `.yaml` → `r6/tweaks`, `.dll` → `red4ext/plugins`
+
+Se não reconhecer nada, não instala nada.
+
+### Conflitos
+Cada arquivo do jogo tem uma "pilha" de donos. Quando um mod substitui um arquivo de
+outro (ou do próprio jogo), o arquivo anterior fica guardado em `<jogo>/_modmanager/layers`.
+Ao desligar ou desinstalar o mod de cima, o anterior volta para o lugar. Funciona em cadeia
+(A ← B ← C).
+
+### Liga / desliga
+Desligar move os arquivos do mod para `<jogo>/_modmanager/disabled/<id>`, junto com as
+configurações que ele criou. Como fica no mesmo disco, é instantâneo e não ocupa espaço extra.
+
+### Desinstalação
+Apaga os arquivos instalados e também as pastas que o mod criou (com configs e logs gerados
+durante o jogo), restaura o que ele tinha substituído e remove pastas vazias. Pastas do jogo
+como `archive/pc/mod` nunca são apagadas. Desinstalar o CET ou o RED4ext não mexe nos mods que
+dependem deles (`cyber_engine_tweaks/mods` e `red4ext/plugins`).
+
+### Mods que já estavam instalados
+Duas formas de trazer para o ModHub o que você instalou à mão:
+
+1. **Arrastar o zip do mod (a mais precisa).** Se os arquivos do zip já estão no jogo e são
+   idênticos, o app só passa a gerenciar, sem copiar nada. Se havia cards importados partidos
+   do mesmo mod, eles viram um só (herdando vínculo com o Nexus e anotações). Configs e logs
+   que o mod criou dentro da própria pasta também passam a ser dele.
+2. **Importar existentes.** O app procura na pasta do jogo e agrupa o que parece ser do mesmo
+   mod: frameworks (CET, RED4ext, redscript), arquivos com o mesmo nome em pastas diferentes
+   (`archive` + `r6/scripts` + dicas do redscript) e `.xl` junto do `.archive`. O que ele não
+   conseguir agrupar, você junta marcando os itens e clicando em **Juntar selecionados**.
+
+Mods importados podem **parar de ser gerenciados** (somem do ModHub, mas nada é apagado).
+
+### Nexus Mods
+Com a chave pessoal da API (Configurações), o app descobre o mod pelo nome do arquivo baixado
+do Nexus (`Nome-12345-1-0-1700000000.zip`) ou pelo MD5, e guarda capa, categoria, autor,
+versão e resumo. Cada mod é consultado **uma vez**; depois fica tudo salvo localmente.
+Mods sem vínculo podem ser ligados colando o link da página.
+
+### Onde ficam os dados
+- Configurações e chave da API: `%APPDATA%\cyberpunk2077-modhub\settings.json`
+- Lista de mods e imagens: `%APPDATA%\cyberpunk2077-modhub\data\`
+- Arquivos guardados (desligados e substituídos): `<jogo>\_modmanager\`
+
+## Estrutura do código
+
+```
+electron/
+  main.js            janela, configurações, fila de instalação, IPC
+  preload.js         ponte segura com a interface
+  core/
+    modManager.js    instalar, pilha de conflitos, liga/desliga, desinstalar, importar
+    layout.js        estrutura de pastas do jogo e reconhecimento de mods
+    archive.js       extração (.zip/.7z/.rar), MD5, nome de arquivo do Nexus
+    nexus.js         API do Nexus com cache local
+    fsutil.js        utilitários de arquivos
+src/                 interface (React)
+  themes.js          temas e fontes
+  i18n.js            traduções PT-BR / EN
+  logo.js            separa as cores do logo para recolorir
+build/               ícone do app
+.github/workflows/   gera o .exe e publica a Release ao enviar uma tag
+tests/               testes do núcleo com uma pasta de jogo falsa
+```
+
+## Roteiro
+
+- [x] **Piloto:** instalar, liga/desliga, desinstalar limpo, conflitos, importar mods
+      existentes, grid com filtros, downloads, configurações, launch, Nexus (capa/categoria)
+- [ ] Comandos: extrair blocos de código da descrição + colar e organizar (atalhos,
+      comandos de console, notas)
+- [ ] Galeria de imagens e requisitos (API GraphQL v2 do Nexus)
+- [x] Página inicial com imagem e logo trocáveis
+- [x] Temas, fonte e idioma (PT-BR / EN)
+- [x] Instalador `.exe` com atualização automática
+- [ ] Atalhos do CET lidos do próprio jogo
