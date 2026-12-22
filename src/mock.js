@@ -128,6 +128,6 @@ export function createMock() {
       clear: (kind) => wait((settings = { ...settings, [`${kind}File`]: null })),
       logoData: () => wait(window.__mockLogo || null),
     },
-    app: { version: () => wait('0.2.0'), installUpdate: () => wait(), onUpdateReady: () => () => {} },
+    app: { version: () => wait('0.2.1'), installUpdate: () => wait(), onUpdateReady: () => () => {} },
   };
 }
