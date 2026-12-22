@@ -39,13 +39,8 @@ npm run dist       # gera o instalador .exe em release/ (no Windows)
 
 ### Publicar uma versão nova
 
-Mude `version` no `package.json`, faça commit e envie uma tag:
-
-```bash
-git tag v0.3.0 && git push origin v0.3.0
-```
-
-O GitHub Actions gera o `.exe` e publica a Release; quem já tem o app recebe a atualização.
+Mude `version` no `package.json` e envie para o `main`. O GitHub Actions percebe a versão
+nova, gera o `.exe` e publica a Release; quem já tem o app recebe a atualização.
 
 ## Aparência
 
