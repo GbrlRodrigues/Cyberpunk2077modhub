@@ -5,7 +5,7 @@ import { createMock } from './mock.js';
 export const api = window.modhub || createMock();
 export const isMock = !window.modhub;
 
-export function formatSize(bytes = 0) {
+export function formatSize(bytes = 0, locale = 'pt-BR') {
   if (bytes < 1024) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
   let v = bytes / 1024;
@@ -14,38 +14,27 @@ export function formatSize(bytes = 0) {
     v /= 1024;
     i++;
   }
-  return `${v.toLocaleString('pt-BR', { maximumFractionDigits: v < 10 ? 1 : 0 })} ${units[i]}`;
+  return `${v.toLocaleString(locale, { maximumFractionDigits: v < 10 ? 1 : 0 })} ${units[i]}`;
 }
 
-export function formatDate(iso, withTime = false) {
+export function formatDate(iso, locale = 'pt-BR', withTime = false) {
   if (!iso) return '—';
   const d = new Date(iso);
-  return withTime
-    ? d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
-    : d.toLocaleDateString('pt-BR');
+  return withTime ? d.toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) : d.toLocaleDateString(locale);
 }
 
-export function timeAgo(iso) {
+export function timeAgo(iso, lang = 'pt-BR') {
   if (!iso) return null;
-  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (diff < 60) return 'agora mesmo';
-  if (diff < 3600) return `há ${Math.floor(diff / 60)} min`;
-  if (diff < 86400) return `há ${Math.floor(diff / 3600)} h`;
-  const days = Math.floor(diff / 86400);
-  return days === 1 ? 'ontem' : `há ${days} dias`;
+  const rtf = new Intl.RelativeTimeFormat(lang === 'en' ? 'en' : 'pt-BR', { numeric: 'auto' });
+  const diff = (new Date(iso).getTime() - Date.now()) / 1000;
+  const abs = Math.abs(diff);
+  if (abs < 60) return rtf.format(0, 'second');
+  if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute');
+  if (abs < 86400) return rtf.format(Math.round(diff / 3600), 'hour');
+  return rtf.format(Math.round(diff / 86400), 'day');
 }
 
 export const coverUrl = (mod) =>
   mod?.nexus?.cover ? (isMock ? mod.nexus.cover : `modhub://asset/${mod.id}/${mod.nexus.cover}`) : null;
 
-export const KIND_LABEL = {
-  archive: 'Archive',
-  cet: 'CET',
-  redscript: 'Redscript',
-  red4ext: 'RED4ext',
-  redmod: 'REDmod',
-  tweak: 'Tweak',
-  bin: 'Binário',
-  engine: 'Engine',
-  outro: 'Outro',
-};
+export const appearanceUrl = (file, version) => (file ? (isMock ? file : `modhub://appearance/${file}?v=${version || 0}`) : null);

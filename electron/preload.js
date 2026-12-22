@@ -54,4 +54,14 @@ contextBridge.exposeInMainWorld('modhub', {
     adopt: (entries) => call('scan:adopt', entries),
   },
   game: { launch: () => call('game:launch') },
+  appearance: {
+    pick: (kind) => call('appearance:pick', kind),
+    clear: (kind) => call('appearance:clear', kind),
+    logoData: () => call('appearance:logoData'),
+  },
+  app: {
+    version: () => call('app:version'),
+    installUpdate: () => call('update:install'),
+    onUpdateReady: (fn) => on('update:ready', fn),
+  },
 });

@@ -49,6 +49,14 @@ export function createMock() {
     launchArgs: '-modded',
     closeOnLaunch: false,
     lastSession: new Date(now - 26 * 3600000).toISOString(),
+    theme: window.__mockTheme || 'padrao',
+    font: 'auto',
+    tint: 45,
+    language: window.__mockLang || 'pt-BR',
+    logoFile: window.__mockLogo ? 'logo' : null,
+    logoRecolor: true,
+    bgFile: window.__mockBg || null,
+    appearanceVersion: 1,
   };
   let activity = [
     { id: 'a1', name: 'Night City Alive', status: 'concluido', percent: 100, startedAt: new Date(now - 3600000).toISOString(), finishedAt: new Date(now - 3500000).toISOString() },
@@ -115,5 +123,11 @@ export function createMock() {
       adopt: () => wait([]),
     },
     game: { launch: () => wait(new Date().toISOString()) },
+    appearance: {
+      pick: () => wait({ ...settings }),
+      clear: (kind) => wait((settings = { ...settings, [`${kind}File`]: null })),
+      logoData: () => wait(window.__mockLogo || null),
+    },
+    app: { version: () => wait('0.2.0'), installUpdate: () => wait(), onUpdateReady: () => () => {} },
   };
 }

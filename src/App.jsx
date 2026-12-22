@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
+import { I18n, makeT } from './i18n.js';
+import { applyAppearance } from './themes.js';
 import { TopBar, BottomBar } from './components/Bars.jsx';
 import ModDetail from './components/ModDetail.jsx';
 import HomePage from './pages/HomePage.jsx';
@@ -19,11 +21,22 @@ export default function App() {
   const [toasts, setToasts] = useState([]);
   const [dragging, setDragging] = useState(false);
   const [launching, setLaunching] = useState(false);
+  const [update, setUpdate] = useState(null);
+
+  const t = useMemo(() => makeT(settings.language || 'pt-BR'), [settings.language]);
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  // Tema, fonte e filtro de cor
+  useEffect(() => {
+    if (settings.theme !== undefined || settings.font !== undefined) applyAppearance(settings);
+    document.documentElement.lang = settings.language === 'en' ? 'en' : 'pt-BR';
+  }, [settings.theme, settings.font, settings.tint, settings.language]);
 
   const notify = useCallback((text, kind = 'ok') => {
     const id = Math.random();
-    setToasts((t) => [...t, { id, text, kind }].slice(-3));
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 6000 : 3500);
+    setToasts((list) => [...list, { id, text, kind }].slice(-3));
+    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), kind === 'error' ? 6000 : 3500);
   }, []);
 
   const refreshMods = useCallback(async () => {
@@ -48,13 +61,16 @@ export default function App() {
         next[i] = item;
         return next;
       });
-      if (item.status === 'concluido') notify(`${item.name} instalado.`);
-      if (item.status === 'erro') notify(`${item.name}: ${item.message}`, 'error');
-      if (item.status === 'aguardando') notify(`${item.name} precisa de confirmação (conflito).`, 'warn');
+      const tr = tRef.current;
+      if (item.status === 'concluido') notify(tr('app.installed', { name: item.name }));
+      if (item.status === 'erro') notify(`${item.name}: ${tr.server(item.message)}`, 'error');
+      if (item.status === 'aguardando') notify(tr('app.needsConfirm', { name: item.name }), 'warn');
     });
+    const offUpd = api.app?.onUpdateReady?.((info) => setUpdate(info));
     return () => {
       offMods();
       offAct();
+      offUpd?.();
     };
   }, []);
 
@@ -78,13 +94,13 @@ export default function App() {
       setDragging(false);
       const files = [...(e.dataTransfer?.files || [])];
       if (!files.length) return;
-      if (!settings.gameDir) return notify('Configure a pasta do jogo antes de instalar.', 'error');
+      if (!settings.gameDir) return notify(tRef.current('app.needGameDir'), 'error');
       const paths = files.map((f) => api.install.pathForFile(f)).filter(Boolean);
       try {
         await api.install.start(paths);
         setPage('downloads');
       } catch (err) {
-        notify(err.message, 'error');
+        notify(tRef.current.server(err.message), 'error');
       }
     };
     window.addEventListener('dragenter', enter);
@@ -104,9 +120,9 @@ export default function App() {
     try {
       const last = await api.game.launch();
       setSettings((s) => ({ ...s, lastSession: last }));
-      notify('Iniciando Cyberpunk 2077…');
+      notify(t('app.launching'));
     } catch (e) {
-      notify(e.message, 'error');
+      notify(t.server(e.message), 'error');
     } finally {
       setTimeout(() => setLaunching(false), 3000);
     }
@@ -117,41 +133,43 @@ export default function App() {
   const gameReady = !!settings.gameDir;
 
   return (
-    <div className="app">
-      <TopBar page={page} setPage={setPage} stats={stats} busyCount={busyCount} />
-      <main className="content">
-        {page === 'home' && <HomePage setPage={setPage} settings={settings} stats={stats} />}
-        {page === 'mods' && <ModsPage mods={mods} onOpen={setOpenId} notify={notify} gameReady={gameReady} />}
-        {page === 'downloads' && (
-          <DownloadsPage
-            activity={activity}
-            notify={notify}
-            gameReady={gameReady}
-            onOpenMod={(id) => {
-              setPage('mods');
-              setOpenId(id);
-            }}
-          />
-        )}
-        {page === 'settings' && <SettingsPage settings={settings} setSettings={setSettings} notify={notify} />}
-      </main>
-      <BottomBar settings={settings} onLaunch={launch} launching={launching} />
+    <I18n.Provider value={t}>
+      <div className="app">
+        <TopBar page={page} setPage={setPage} stats={stats} busyCount={busyCount} />
+        <main className="content" key={page}>
+          {page === 'home' && <HomePage setPage={setPage} settings={settings} stats={stats} />}
+          {page === 'mods' && <ModsPage mods={mods} onOpen={setOpenId} notify={notify} gameReady={gameReady} />}
+          {page === 'downloads' && (
+            <DownloadsPage
+              activity={activity}
+              notify={notify}
+              gameReady={gameReady}
+              onOpenMod={(id) => {
+                setPage('mods');
+                setOpenId(id);
+              }}
+            />
+          )}
+          {page === 'settings' && <SettingsPage settings={settings} setSettings={setSettings} notify={notify} />}
+        </main>
+        <BottomBar settings={settings} onLaunch={launch} launching={launching} update={update} onUpdate={() => api.app.installUpdate()} />
 
-      {openMod && <ModDetail mod={openMod} onClose={() => setOpenId(null)} notify={notify} hasApiKey={!!settings.apiKey} />}
+        {openMod && <ModDetail mod={openMod} onClose={() => setOpenId(null)} notify={notify} hasApiKey={!!settings.apiKey} />}
 
-      {dragging && (
-        <div className="drop-overlay">
-          <div className="drop-box">Solte para instalar</div>
-        </div>
-      )}
-
-      <div className="toasts">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`}>
-            {t.text}
+        {dragging && (
+          <div className="drop-overlay">
+            <div className="drop-box">{t('app.drop')}</div>
           </div>
-        ))}
+        )}
+
+        <div className="toasts">
+          {toasts.map((x) => (
+            <div key={x.id} className={`toast ${x.kind}`}>
+              {x.text}
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </I18n.Provider>
   );
 }

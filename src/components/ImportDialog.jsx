@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api, KIND_LABEL } from '../api.js';
+import { api } from '../api.js';
+import { useT } from '../i18n.js';
 
 /**
  * Lista mods instalados à mão (já agrupados pelo app) e deixa:
@@ -7,6 +8,7 @@ import { api, KIND_LABEL } from '../api.js';
  *  - juntar itens que são do mesmo mod mas o app não agrupou.
  */
 export default function ImportDialog({ onClose, notify }) {
+  const t = useT();
   const [entries, setEntries] = useState(null);
   const [picked, setPicked] = useState(new Set());
   const [busy, setBusy] = useState(false);
@@ -19,7 +21,7 @@ export default function ImportDialog({ onClose, notify }) {
         setPicked(new Set(list.map((e) => e.id)));
       })
       .catch((e) => {
-        notify(e.message, 'error');
+        notify(t.server(e.message), 'error');
         onClose();
       });
   }, []);
@@ -54,30 +56,24 @@ export default function ImportDialog({ onClose, notify }) {
     try {
       const chosen = entries.filter((e) => picked.has(e.id));
       await api.scan.adopt(chosen);
-      notify(`${chosen.length} mod(s) importado(s).`);
+      notify(t('import.done', { n: chosen.length }));
       onClose();
     } catch (e) {
-      notify(e.message, 'error');
+      notify(t.server(e.message), 'error');
       setBusy(false);
     }
   };
 
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="dialog wide" onClick={(e) => e.stopPropagation()}>
-        <h2>Importar mods já instalados</h2>
-        <p className="muted">
-          O app agrupou os arquivos que parecem ser do mesmo mod. Se algo ficou separado, marque os itens e use{' '}
-          <b>Juntar selecionados</b>.
-        </p>
-        <div className="tip">
-          💡 <b>Ainda tem os zips?</b> Arrastar o zip de um mod já instalado para a janela é o jeito mais preciso: o app
-          compara arquivo por arquivo, reconhece o mod inteiro e não copia nada.
-        </div>
+      <div className="dialog wide pop" onClick={(e) => e.stopPropagation()}>
+        <h2>{t('import.title')}</h2>
+        <p className="muted" dangerouslySetInnerHTML={{ __html: t('import.text') }} />
+        <div className="tip" dangerouslySetInnerHTML={{ __html: t('import.tip') }} />
         {!entries ? (
-          <p>Procurando…</p>
+          <p>{t('import.searching')}</p>
         ) : entries.length === 0 ? (
-          <p>Nada para importar: todos os mods da pasta já estão no ModHub.</p>
+          <p>{t('import.nothing')}</p>
         ) : (
           <div className="import-list">
             {entries.map((e) => (
@@ -87,10 +83,10 @@ export default function ImportDialog({ onClose, notify }) {
                 <span className="import-meta">
                   {e.kinds.map((k) => (
                     <span key={k} className="chip">
-                      {KIND_LABEL[k] || k}
+                      {t(`kind.${k}`)}
                     </span>
                   ))}
-                  <span className="muted small">{e.files.length} arquivo(s)</span>
+                  <span className="muted small">{t('import.files', { n: e.files.length })}</span>
                 </span>
                 <span className="muted mono import-rels">{e.rels.join('  ·  ')}</span>
               </label>
@@ -98,15 +94,15 @@ export default function ImportDialog({ onClose, notify }) {
           </div>
         )}
         <div className="dialog-actions">
-          <button className="ghost-btn" disabled={!entries || picked.size < 2} onClick={merge} title="Marque 2 ou mais itens do mesmo mod">
-            Juntar selecionados
+          <button className="ghost-btn" disabled={!entries || picked.size < 2} onClick={merge} title={t('import.mergeHint')}>
+            {t('import.merge')}
           </button>
           <div className="toolbar-spacer" />
           <button className="ghost-btn" onClick={onClose}>
-            Cancelar
+            {t('import.cancel')}
           </button>
           <button className="pill-btn small" disabled={!entries?.length || !picked.size || busy} onClick={adopt}>
-            IMPORTAR {picked.size || ''}
+            {t('import.go', { n: picked.size || '' })}
           </button>
         </div>
       </div>

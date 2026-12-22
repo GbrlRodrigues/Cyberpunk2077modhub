@@ -1,7 +1,9 @@
 import { GearIcon, HomeIcon, GridIcon, DownloadIcon, DatabaseIcon } from './Icons.jsx';
 import { formatSize, timeAgo } from '../api.js';
+import { useT } from '../i18n.js';
 
 export function TopBar({ page, setPage, stats, busyCount }) {
+  const t = useT();
   const NavBtn = ({ id, title, children }) => (
     <button className={`icon-btn ${page === id ? 'active' : ''}`} title={title} onClick={() => setPage(id)}>
       {children}
@@ -10,24 +12,24 @@ export function TopBar({ page, setPage, stats, busyCount }) {
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <NavBtn id="settings" title="Configurações">
+        <NavBtn id="settings" title={t('nav.settings')}>
           <GearIcon />
         </NavBtn>
-        <NavBtn id="home" title="Início">
+        <NavBtn id="home" title={t('nav.home')}>
           <HomeIcon />
         </NavBtn>
-        <NavBtn id="mods" title="Mods">
+        <NavBtn id="mods" title={t('nav.mods')}>
           <GridIcon />
         </NavBtn>
       </div>
       <div className="topbar-right">
-        <div className="stats" title={`${stats.enabled} ativos de ${stats.count}`}>
+        <div className="stats" title={t('stats.title', { enabled: stats.enabled, count: stats.count })}>
           <span>Mods: {stats.count}</span>
           <span className="stats-sep">·</span>
-          <span>{formatSize(stats.size)}</span>
+          <span>{formatSize(stats.size, t.locale)}</span>
         </div>
         <DatabaseIcon className="db-icon" />
-        <NavBtn id="downloads" title="Downloads e instalações">
+        <NavBtn id="downloads" title={t('nav.downloads')}>
           <DownloadIcon />
           {busyCount > 0 && <span className="badge">{busyCount}</span>}
         </NavBtn>
@@ -36,19 +38,27 @@ export function TopBar({ page, setPage, stats, busyCount }) {
   );
 }
 
-export function BottomBar({ settings, onLaunch, launching }) {
+export function BottomBar({ settings, onLaunch, launching, update, onUpdate }) {
+  const t = useT();
   const ready = settings.gameDir && settings.exePath;
   return (
     <footer className="bottombar">
       <div className="bottom-info">
-        {!settings.gameDir ? (
-          <span className="warn">Configure a pasta do jogo nas Configurações ⚙</span>
+        {update ? (
+          <span className="update-note">
+            {t('update.ready', { version: update.version })}
+            <button className="ghost-btn small" onClick={onUpdate}>
+              {t('update.restart')}
+            </button>
+          </span>
+        ) : !settings.gameDir ? (
+          <span className="warn">{t('bottom.configure')}</span>
         ) : (
-          <span>Última sessão: {settings.lastSession ? timeAgo(settings.lastSession) : 'nenhuma ainda'}</span>
+          <span>{t('bottom.lastSession', { when: settings.lastSession ? timeAgo(settings.lastSession, t.lang) : t('bottom.never') })}</span>
         )}
       </div>
       <button className="launch-btn" disabled={!ready || launching} onClick={onLaunch}>
-        {launching ? 'INICIANDO…' : 'LAUNCH'}
+        {launching ? t('launching') : t('launch')}
       </button>
     </footer>
   );

@@ -1,26 +1,39 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, appearanceUrl } from '../api.js';
+import { useT, LANGS } from '../i18n.js';
+import { THEMES, FONTS, themeById } from '../themes.js';
+import { useLogo } from '../logo.js';
+import { LogoArt } from './HomePage.jsx';
+import defaultBg from '../assets/default-bg.jpg';
 
 export default function SettingsPage({ settings, setSettings, notify }) {
+  const t = useT();
   const [apiKey, setApiKey] = useState(settings.apiKey || '');
   const [args, setArgs] = useState(settings.launchArgs || '');
   const [showKey, setShowKey] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [tint, setTint] = useState(settings.tint ?? 45);
+  const [version, setVersion] = useState('');
 
   useEffect(() => {
     setApiKey(settings.apiKey || '');
     setArgs(settings.launchArgs || '');
   }, [settings.apiKey, settings.launchArgs]);
+  useEffect(() => setTint(settings.tint ?? 45), [settings.tint]);
+  useEffect(() => {
+    api.app?.version().then(setVersion).catch(() => {});
+  }, []);
 
-  const run = async (fn, ok) => {
+  const run = async (fn, okKey) => {
     try {
       const r = await fn();
       if (r) setSettings(r);
-      if (ok) notify(ok);
+      if (okKey) notify(t(okKey));
     } catch (e) {
-      notify(e.message, 'error');
+      notify(t.server(e.message), 'error');
     }
   };
+  const set = (patch) => run(() => api.settings.set(patch));
 
   const saveKey = async () => {
     setChecking(true);
@@ -29,86 +42,211 @@ export default function SettingsPage({ settings, setSettings, notify }) {
       setSettings(s);
       if (apiKey.trim()) {
         const user = await api.nexus.validate();
-        notify(`Chave válida. Conectado como ${user.name}.`);
-      } else notify('Chave removida.');
+        notify(t('set.msg.keyOk', { name: user.name }));
+      } else notify(t('set.msg.keyRemoved'));
     } catch (e) {
-      notify(e.message, 'error');
+      notify(t.server(e.message), 'error');
     } finally {
       setChecking(false);
     }
   };
 
-  return (
-    <div className="settings-page">
-      <h2 className="page-title">Configurações</h2>
+  const v = settings.appearanceVersion;
+  const bg = appearanceUrl(settings.bgFile, v) || defaultBg;
+  const logo = useLogo(() => (settings.logoFile ? api.appearance.logoData() : Promise.resolve(null)), `${v}-${settings.logoFile}`, settings.logoRecolor !== false);
+  const theme = themeById(settings.theme);
+  const autoFont = FONTS.find((f) => f.id === theme.font)?.name;
 
+  return (
+    <div className="settings-page page-enter">
+      <h2 className="page-title">{t('set.title')}</h2>
+
+      {/* ---------- Aparência ---------- */}
       <section className="settings-section">
-        <h3>Jogo</h3>
-        <Field label="Pasta do jogo" hint="A pasta que contém bin, archive e r6.">
+        <h3>{t('set.appearance')}</h3>
+
+        <div className="field column">
+          <div className="field-label">
+            <span>{t('set.theme')}</span>
+          </div>
+          <div className="theme-grid">
+            {THEMES.map((th) => (
+              <button key={th.id} className={`theme-card ${settings.theme === th.id ? 'active' : ''}`} onClick={() => set({ theme: th.id })}>
+                <div className="theme-preview" style={{ background: th.vars.bg }}>
+                  <div className="tp-bar" style={{ background: th.vars.bar }}>
+                    <span style={{ background: th.vars.accent }} />
+                  </div>
+                  <div className="tp-cards">
+                    {[0, 1, 2].map((i) => (
+                      <div key={i} className="tp-card" style={{ background: th.vars['card-top'] }}>
+                        <div style={{ background: th.vars['card-bottom'] }} />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="tp-btn" style={{ background: th.vars.accent }} />
+                  <div className="tp-logo">
+                    <span style={{ color: th.vars['logo-main'], textShadow: `2px 2px 0 ${th.vars['logo-shadow']}` }}>Aa</span>
+                  </div>
+                </div>
+                <span className="theme-name">{th.name[t.lang === 'en' ? 'en' : 'pt']}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <Field label={t('set.font')}>
           <div className="path-row">
-            <span className={`path ${settings.gameDir ? '' : 'empty'}`}>{settings.gameDir || 'Não configurada'}</span>
-            <button className="ghost-btn" onClick={() => run(() => api.settings.pickGameDir(), 'Pasta do jogo salva.')}>
-              Escolher…
+            <select value={settings.font || 'auto'} onChange={(e) => set({ font: e.target.value })}>
+              <option value="auto">{t('set.font.auto', { name: autoFont })}</option>
+              {FONTS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            <span className="font-sample">Night City · 2077</span>
+          </div>
+        </Field>
+
+        <Field label={t('set.language')}>
+          <select value={settings.language || 'pt-BR'} onChange={(e) => set({ language: e.target.value })}>
+            {LANGS.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label={t('set.logo')} hint={t('set.logo.hint')}>
+          <div className="asset-row">
+            <div className="asset-preview logo-preview" style={{ backgroundImage: `url("${bg}")` }}>
+              <div className="asset-tint" />
+              {logo ? <LogoArt logo={logo} className="small" /> : <span className="muted small">{t('set.logo.none')}</span>}
+            </div>
+            <div className="asset-actions">
+              <button className="ghost-btn" onClick={() => run(() => api.appearance.pick('logo'))}>
+                {t('set.choose')}
+              </button>
+              {settings.logoFile && (
+                <>
+                  <button className="ghost-btn" onClick={() => run(() => api.appearance.clear('logo'))}>
+                    {t('set.remove')}
+                  </button>
+                  <div className="segmented">
+                    <button className={settings.logoRecolor !== false ? 'active' : ''} onClick={() => set({ logoRecolor: true })}>
+                      {t('set.logo.recolor')}
+                    </button>
+                    <button className={settings.logoRecolor === false ? 'active' : ''} onClick={() => set({ logoRecolor: false })}>
+                      {t('set.logo.original')}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </Field>
+
+        <Field label={t('set.bg')} hint={t('set.bg.hint')}>
+          <div className="asset-row">
+            <div className="asset-preview" style={{ backgroundImage: `url("${bg}")` }}>
+              <div className="asset-tint" />
+            </div>
+            <div className="asset-actions">
+              <button className="ghost-btn" onClick={() => run(() => api.appearance.pick('bg'))}>
+                {t('set.choose')}
+              </button>
+              {settings.bgFile && (
+                <button className="ghost-btn" onClick={() => run(() => api.appearance.clear('bg'))}>
+                  {t('set.bg.default')}
+                </button>
+              )}
+            </div>
+          </div>
+        </Field>
+
+        <Field label={t('set.tint')} hint={t('set.tint.hint')}>
+          <div className="path-row">
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={tint}
+              onChange={(e) => {
+                setTint(Number(e.target.value));
+                document.documentElement.style.setProperty('--tint-strength', String(Number(e.target.value) / 100));
+              }}
+              onMouseUp={() => set({ tint })}
+              onKeyUp={() => set({ tint })}
+            />
+            <span className="range-value">{tint}%</span>
+          </div>
+        </Field>
+      </section>
+
+      {/* ---------- Jogo ---------- */}
+      <section className="settings-section">
+        <h3>{t('set.game')}</h3>
+        <Field label={t('set.gameDir')} hint={t('set.gameDir.hint')}>
+          <div className="path-row">
+            <span className={`path ${settings.gameDir ? '' : 'empty'}`}>{settings.gameDir || t('set.notSet')}</span>
+            <button className="ghost-btn" onClick={() => run(() => api.settings.pickGameDir(), 'set.msg.gameDir')}>
+              {t('set.choose')}
             </button>
           </div>
         </Field>
-        <Field label="Executável" hint="Preenchido automaticamente ao escolher a pasta (bin\x64\Cyberpunk2077.exe).">
+        <Field label={t('set.exe')} hint={t('set.exe.hint')}>
           <div className="path-row">
-            <span className={`path ${settings.exePath ? '' : 'empty'}`}>{settings.exePath || 'Não configurado'}</span>
-            <button className="ghost-btn" onClick={() => run(() => api.settings.pickExe(), 'Executável salvo.')}>
-              Escolher…
+            <span className={`path ${settings.exePath ? '' : 'empty'}`}>{settings.exePath || t('set.notSetM')}</span>
+            <button className="ghost-btn" onClick={() => run(() => api.settings.pickExe(), 'set.msg.exe')}>
+              {t('set.choose')}
             </button>
           </div>
         </Field>
-        <Field label="Argumentos de inicialização" hint="Use -modded se tiver mods do tipo REDmod.">
+        <Field label={t('set.args')} hint={t('set.args.hint')}>
           <div className="path-row">
             <input value={args} onChange={(e) => setArgs(e.target.value)} placeholder="-modded" />
-            <button className="ghost-btn" disabled={args === (settings.launchArgs || '')} onClick={() => run(() => api.settings.set({ launchArgs: args }), 'Argumentos salvos.')}>
-              Salvar
+            <button className="ghost-btn" disabled={args === (settings.launchArgs || '')} onClick={() => run(() => api.settings.set({ launchArgs: args }), 'set.msg.args')}>
+              {t('set.save')}
             </button>
           </div>
         </Field>
-        <Field label="Fechar o ModHub ao iniciar o jogo">
-          <button
-            className={`switch ${settings.closeOnLaunch ? 'on' : ''}`}
-            onClick={() => run(() => api.settings.set({ closeOnLaunch: !settings.closeOnLaunch }))}
-          >
+        <Field label={t('set.closeOnLaunch')}>
+          <button className={`switch ${settings.closeOnLaunch ? 'on' : ''}`} onClick={() => set({ closeOnLaunch: !settings.closeOnLaunch })}>
             <span className="knob" />
-            {settings.closeOnLaunch ? 'Sim' : 'Não'}
+            {settings.closeOnLaunch ? t('set.yes') : t('set.no')}
           </button>
         </Field>
       </section>
 
+      {/* ---------- Nexus ---------- */}
       <section className="settings-section">
         <h3>Nexus Mods</h3>
         <Field
-          label="Chave pessoal da API"
+          label={t('set.nexus.key')}
           hint={
             <>
-              Gere em{' '}
+              {t('set.nexus.hint1')}{' '}
               <a href="https://next.nexusmods.com/settings/api-keys" target="_blank" rel="noreferrer">
                 nexusmods.com → Settings → API Keys
               </a>
-              . Fica salva só neste computador.
+              {t('set.nexus.hint2')}
             </>
           }
         >
           <div className="path-row">
-            <input type={showKey ? 'text' : 'password'} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Cole sua chave aqui" />
+            <input type={showKey ? 'text' : 'password'} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={t('set.nexus.placeholder')} />
             <button className="ghost-btn" onClick={() => setShowKey(!showKey)}>
-              {showKey ? 'Ocultar' : 'Mostrar'}
+              {showKey ? t('set.hide') : t('set.show')}
             </button>
             <button className="pill-btn small" disabled={checking || apiKey === (settings.apiKey || '')} onClick={saveKey}>
-              {checking ? 'VERIFICANDO…' : 'SALVAR'}
+              {checking ? t('set.checking') : t('set.saveCaps')}
             </button>
           </div>
         </Field>
       </section>
 
-      <section className="settings-section muted-section">
-        <h3>Aparência e idioma</h3>
-        <p className="muted">Tema, fonte, idioma (PT-BR / EN) e imagem da página inicial chegam na próxima etapa.</p>
-      </section>
+      {version && <p className="muted small version">{t('set.version', { v: version })}</p>}
     </div>
   );
 }

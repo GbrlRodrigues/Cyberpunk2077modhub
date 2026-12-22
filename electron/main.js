@@ -13,6 +13,11 @@ const { NexusClient, parseNexusUrl } = require('./core/nexus');
 const DEV = process.env.MODHUB_DEV === '1';
 let win = null;
 
+// Pasta de dados fixa: a mesma rodando pelo npm ou pelo instalador .exe,
+// para nunca perder a lista de mods e as configurações.
+app.setPath('userData', path.join(app.getPath('appData'), 'cyberpunk2077-modhub'));
+app.setAppUserModelId('com.gbrlrodrigues.cp2077modhub');
+
 // ---------- configurações ----------
 
 const dataDir = () => path.join(app.getPath('userData'), 'data');
@@ -26,6 +31,14 @@ const DEFAULT_SETTINGS = {
   closeOnLaunch: false,
   language: 'pt-BR',
   lastSession: null,
+  // aparência
+  theme: 'padrao',
+  font: 'auto',
+  tint: 45,
+  logoFile: null,
+  logoRecolor: true,
+  bgFile: null,
+  appearanceVersion: 0,
 };
 let settings = { ...DEFAULT_SETTINGS };
 
@@ -176,6 +189,49 @@ function registerIpc() {
   });
   handle('nexus:validate', async () => nexus.validate());
 
+  // ---------- aparência (logo e fundo escolhidos pelo usuário) ----------
+  handle('appearance:pick', async (kind) => {
+    if (!['logo', 'bg'].includes(kind)) throw new Error('Imagem inválida.');
+    const r = await dialog.showOpenDialog(win, {
+      title: kind === 'logo' ? 'Logo' : 'Imagem de fundo',
+      properties: ['openFile'],
+      filters: [{ name: 'Imagens', extensions: kind === 'logo' ? ['png', 'webp', 'svg'] : ['png', 'jpg', 'jpeg', 'webp'] }],
+    });
+    if (r.canceled) return null;
+    const src = r.filePaths[0];
+    const dir = path.join(dataDir(), 'appearance');
+    await F.ensureDir(dir);
+    const key = `${kind}File`;
+    if (settings[key]) await fs.promises.rm(path.join(dir, settings[key]), { force: true });
+    const name = `${kind}-${Date.now()}${path.extname(src).toLowerCase()}`;
+    await fs.promises.copyFile(src, path.join(dir, name));
+    settings[key] = name;
+    settings.appearanceVersion = Date.now();
+    await saveSettings();
+    return { ...settings };
+  });
+  handle('appearance:clear', async (kind) => {
+    const key = `${kind}File`;
+    if (settings[key]) await fs.promises.rm(path.join(dataDir(), 'appearance', settings[key]), { force: true });
+    settings[key] = null;
+    settings.appearanceVersion = Date.now();
+    await saveSettings();
+    return { ...settings };
+  });
+  // O logo vai como data URL para a interface poder separar as cores num canvas.
+  handle('appearance:logoData', async () => {
+    if (!settings.logoFile) return null;
+    const file = path.join(dataDir(), 'appearance', settings.logoFile);
+    if (!fs.existsSync(file)) return null;
+    const ext = path.extname(file).slice(1).replace('jpg', 'jpeg').replace('svg', 'svg+xml');
+    return `data:image/${ext};base64,${(await fs.promises.readFile(file)).toString('base64')}`;
+  });
+
+  handle('app:version', async () => app.getVersion());
+  handle('update:install', async () => {
+    if (updater) updater.quitAndInstall();
+  });
+
   handle('mods:list', async () => manager.listMods());
   handle('mods:stats', async () => manager.stats());
   handle('mod:get', async (id) => manager.getMod(id));
@@ -295,6 +351,7 @@ function createWindow() {
     minHeight: 640,
     backgroundColor: '#170733',
     title: 'Cyberpunk 2077 ModHub',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -317,17 +374,39 @@ app.whenReady().then(async () => {
   nexus = new NexusClient({ dataDir: dataDir(), getApiKey: () => settings.apiKey });
   activity = await F.readJson(activityFile(), []);
 
-  // modhub://asset/<idDoMod>/<arquivo> → imagens salvas localmente
+  // modhub://asset/<idDoMod>/<arquivo>  → capas dos mods
+  // modhub://appearance/<arquivo>       → logo e fundo do usuário
   protocol.handle('modhub', (req) => {
     const url = new URL(req.url);
+    const roots = { asset: path.join(dataDir(), 'mods'), appearance: path.join(dataDir(), 'appearance') };
+    const root = roots[url.hostname];
+    if (!root) return new Response('negado', { status: 403 });
     const parts = decodeURIComponent(url.pathname).split('/').filter(Boolean);
-    const file = path.join(dataDir(), 'mods', ...parts);
-    if (!file.startsWith(path.join(dataDir(), 'mods'))) return new Response('negado', { status: 403 });
+    const file = path.join(root, ...parts);
+    if (!file.startsWith(root + path.sep)) return new Response('negado', { status: 403 });
     return net.fetch(pathToFileURL(file).toString());
   });
 
   registerIpc();
   createWindow();
+  setupUpdater();
 });
+
+// ---------- atualização automática (só no app instalado) ----------
+
+let updater = null;
+function setupUpdater() {
+  if (!app.isPackaged) return;
+  try {
+    ({ autoUpdater: updater } = require('electron-updater'));
+    updater.autoDownload = true;
+    updater.autoInstallOnAppQuit = true;
+    updater.on('update-downloaded', (info) => send('update:ready', { version: info.version }));
+    updater.on('error', () => {});
+    updater.checkForUpdates().catch(() => {});
+  } catch {
+    updater = null;
+  }
+}
 
 app.on('window-all-closed', () => app.quit());

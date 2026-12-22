@@ -4,35 +4,59 @@ Gerenciador de mods para Cyberpunk 2077, no estilo do Content Manager do Assetto
 Instala mods a partir de `.zip`, `.7z`, `.rar` ou pasta, liga e desliga sem apagar,
 desinstala sem deixar lixo e mostra tudo num grid com capa e categoria do Nexus Mods.
 
-> **Status:** piloto (v0.1). Veja o [roteiro](#roteiro) para o que vem a seguir.
+> **Status:** v0.2. Veja o [roteiro](#roteiro) para o que vem a seguir.
 
-## Como rodar
+## Instalação
 
-Requisitos: [Node.js](https://nodejs.org) 20 ou mais recente e Git.
+Baixe o instalador **`Cyberpunk2077-ModHub-Setup-x.y.z.exe`** na página de
+[Releases](https://github.com/GbrlRodrigues/Cyberpunk2077modhub/releases/latest) e rode.
+Ele cria atalhos na área de trabalho e no menu Iniciar.
 
-```bash
-git clone https://github.com/GbrlRodrigues/Cyberpunk2077modhub.git
-cd Cyberpunk2077modhub
-npm install
-npm start
-```
+- O Windows pode mostrar "O Windows protegeu o computador" porque o instalador não tem
+  assinatura digital paga. Clique em **Mais informações → Executar assim mesmo**.
+- **Atualizações são automáticas:** quando sai uma versão nova, o app baixa sozinho e mostra
+  um botão "Reiniciar e atualizar" na barra de baixo.
+- Seus mods e configurações ficam em `%APPDATA%\cyberpunk2077-modhub` e são mantidos ao
+  atualizar ou reinstalar.
 
 Na primeira vez o app abre nas **Configurações**: escolha a pasta do jogo (a que tem
 `bin`, `archive` e `r6`). O executável é preenchido sozinho.
 
-Depois disso, para abrir no dia a dia, é só dar dois cliques em **`Iniciar ModHub.bat`**
-(dá para criar um atalho dele na área de trabalho). A janelinha preta que aparece minimizada
-é o app rodando: não feche ela enquanto estiver usando.
-
-Para atualizar depois: `git pull` e `npm install`.
-
 > ⚠️ **Antes do primeiro uso, faça backup** das pastas `archive/pc/mod`, `bin`, `r6`,
 > `red4ext` e `mods` do jogo. O app move e apaga arquivos lá dentro.
 
-### Desenvolvimento
+### Rodar pelo código (desenvolvimento)
 
-- `npm run dev`: interface com recarregamento automático
-- `npm test`: testes do núcleo (instalação, conflitos, liga/desliga, desinstalação)
+Requisitos: [Node.js](https://nodejs.org) 20+.
+
+```bash
+npm install
+npm start          # ou dois cliques em "Iniciar ModHub.bat"
+npm run dev        # interface com recarregamento automático
+npm test           # testes do núcleo
+npm run dist       # gera o instalador .exe em release/ (no Windows)
+```
+
+### Publicar uma versão nova
+
+Mude `version` no `package.json`, faça commit e envie uma tag:
+
+```bash
+git tag v0.3.0 && git push origin v0.3.0
+```
+
+O GitHub Actions gera o `.exe` e publica a Release; quem já tem o app recebe a atualização.
+
+## Aparência
+
+- **8 temas:** Padrão, Night City, Arasaka, Neon Violeta, Space Pink, Synthwave,
+  Monocromático e Sci-fi Claro.
+- **Fontes:** Orbitron, Rajdhani, Chakra Petch, Space Grotesk e Oxanium (ou a do tema).
+- **Idioma:** Português (BR) e English.
+- **Logo e fundo da página inicial:** escolha suas imagens em Configurações → Aparência.
+  Elas ficam só no seu computador (não vão para o repositório). Um logo de duas cores, como
+  o do jogo, é separado em duas camadas e **pintado com as cores do tema**; dá para usar as
+  cores originais também. O fundo recebe um filtro de cor do tema, com intensidade ajustável.
 
 ## Como funciona
 
@@ -104,6 +128,11 @@ electron/
     nexus.js         API do Nexus com cache local
     fsutil.js        utilitários de arquivos
 src/                 interface (React)
+  themes.js          temas e fontes
+  i18n.js            traduções PT-BR / EN
+  logo.js            separa as cores do logo para recolorir
+build/               ícone do app
+.github/workflows/   gera o .exe e publica a Release ao enviar uma tag
 tests/               testes do núcleo com uma pasta de jogo falsa
 ```
 
@@ -114,7 +143,7 @@ tests/               testes do núcleo com uma pasta de jogo falsa
 - [ ] Comandos: extrair blocos de código da descrição + colar e organizar (atalhos,
       comandos de console, notas)
 - [ ] Galeria de imagens e requisitos (API GraphQL v2 do Nexus)
-- [ ] Página inicial com imagem e logo trocáveis
-- [ ] Temas, fonte e idioma (PT-BR / EN)
+- [x] Página inicial com imagem e logo trocáveis
+- [x] Temas, fonte e idioma (PT-BR / EN)
+- [x] Instalador `.exe` com atualização automática
 - [ ] Atalhos do CET lidos do próprio jogo
-- [ ] Instalador `.exe` para Windows

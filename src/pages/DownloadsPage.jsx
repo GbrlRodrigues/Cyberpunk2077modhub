@@ -1,20 +1,12 @@
 import { api, formatSize, timeAgo } from '../api.js';
+import { useT } from '../i18n.js';
 import { ConflictList } from '../components/ModDetail.jsx';
 import { DownloadIcon } from '../components/Icons.jsx';
 
-const STATUS = {
-  'na-fila': 'Na fila',
-  extraindo: 'Extraindo',
-  analisando: 'Analisando',
-  aguardando: 'Aguardando confirmação',
-  instalando: 'Instalando',
-  concluido: 'Instalado',
-  erro: 'Erro',
-  cancelado: 'Cancelado',
-};
 const FINISHED = ['concluido', 'erro', 'cancelado'];
 
 export default function DownloadsPage({ activity, notify, onOpenMod, gameReady }) {
+  const t = useT();
   const active = activity.filter((a) => !FINISHED.includes(a.status));
   const done = activity.filter((a) => FINISHED.includes(a.status));
 
@@ -22,37 +14,37 @@ export default function DownloadsPage({ activity, notify, onOpenMod, gameReady }
     try {
       await fn();
     } catch (e) {
-      notify(e.message, 'error');
+      notify(t.server(e.message), 'error');
     }
   };
 
   return (
-    <div className="downloads-page">
+    <div className="downloads-page page-enter">
       <div className="toolbar">
-        <h2 className="page-title">Instalações</h2>
+        <h2 className="page-title">{t('dl.title')}</h2>
         <div className="toolbar-spacer" />
         <button className="ghost-btn" disabled={!done.length} onClick={() => run(() => api.activity.clear())}>
-          Limpar histórico
+          {t('dl.clear')}
         </button>
         <button className="pill-btn small" disabled={!gameReady} onClick={() => run(() => api.install.pick())}>
-          + INSTALAR
+          {t('mods.install')}
         </button>
       </div>
 
       {activity.length === 0 && (
         <div className="empty">
           <DownloadIcon width={64} height={64} />
-          <h2>Nada por aqui</h2>
-          <p>Arraste arquivos de mods para a janela para instalar.</p>
+          <h2>{t('dl.empty.title')}</h2>
+          <p>{t('dl.empty.text')}</p>
         </div>
       )}
 
-      {active.length > 0 && <h3 className="section-title">Em andamento</h3>}
+      {active.length > 0 && <h3 className="section-title">{t('dl.active')}</h3>}
       {active.map((a) => (
         <div key={a.id} className={`activity ${a.status}`}>
           <div className="activity-head">
             <strong>{a.name}</strong>
-            <span className="status">{STATUS[a.status] || a.status}</span>
+            <span className="status">{t(`status.${a.status}`)}</span>
           </div>
           {['extraindo', 'analisando', 'instalando', 'na-fila'].includes(a.status) && (
             <div className="progress">
@@ -61,16 +53,14 @@ export default function DownloadsPage({ activity, notify, onOpenMod, gameReady }
           )}
           {a.status === 'aguardando' && a.plan && (
             <div className="activity-confirm">
-              {a.plan.absorb?.count > 0 && (
-                <p className="muted small">{a.plan.absorb.count} arquivo(s) idênticos já estavam no jogo e só serão reconhecidos, sem copiar.</p>
-              )}
-              <ConflictList conflicts={a.plan.conflicts} intro={`Este mod (${a.plan.fileCount} arquivo(s), ${formatSize(a.plan.size)}) vai substituir arquivos de:`} />
+              {a.plan.absorb?.count > 0 && <p className="muted small">{t('dl.absorb', { n: a.plan.absorb.count })}</p>}
+              <ConflictList conflicts={a.plan.conflicts} intro={t('dl.conflictIntro', { n: a.plan.fileCount, size: formatSize(a.plan.size, t.locale) })} />
               <div className="dialog-actions">
                 <button className="ghost-btn" onClick={() => run(() => api.install.cancel(a.id))}>
-                  Cancelar
+                  {t('cancel')}
                 </button>
                 <button className="pill-btn small" onClick={() => run(() => api.install.confirm(a.id))}>
-                  INSTALAR MESMO ASSIM
+                  {t('dl.installAnyway')}
                 </button>
               </div>
             </div>
@@ -78,7 +68,7 @@ export default function DownloadsPage({ activity, notify, onOpenMod, gameReady }
         </div>
       ))}
 
-      {done.length > 0 && <h3 className="section-title">Últimos instalados</h3>}
+      {done.length > 0 && <h3 className="section-title">{t('dl.recent')}</h3>}
       {done.map((a) => (
         <div key={a.id} className={`activity ${a.status}`}>
           <div className="activity-head">
@@ -89,10 +79,10 @@ export default function DownloadsPage({ activity, notify, onOpenMod, gameReady }
             ) : (
               <strong>{a.name}</strong>
             )}
-            <span className="status">{STATUS[a.status]}</span>
-            <span className="muted small">{timeAgo(a.finishedAt || a.startedAt)}</span>
+            <span className="status">{t(`status.${a.status}`)}</span>
+            <span className="muted small">{timeAgo(a.finishedAt || a.startedAt, t.lang)}</span>
           </div>
-          {a.message && <div className="activity-msg">{a.message}</div>}
+          {a.message && <div className="activity-msg">{t.server(a.message)}</div>}
         </div>
       ))}
     </div>
