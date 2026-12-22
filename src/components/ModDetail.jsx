@@ -1,22 +1,33 @@
-import { useEffect, useState } from 'react';
-import { api, coverUrl, formatDate, formatSize } from '../api.js';
+import { useEffect, useRef, useState } from 'react';
+import { api, coverUrl, formatDate, formatSize, isMock } from '../api.js';
 import { useT } from '../i18n.js';
+import { bbcodeToHtml } from '../bbcode.js';
 import { CloseIcon, PuzzleIcon } from './Icons.jsx';
+import CommandsTab from './CommandsTab.jsx';
 
-export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
+const galleryUrl = (mod, file) => (isMock ? file : `modhub://asset/${mod.id}/${file}`);
+
+export default function ModDetail({ mod, onClose, notify, hasApiKey, requirements = [] }) {
   const t = useT();
   const [tab, setTab] = useState('sobre');
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState(mod.notes || '');
+  const lightboxRef = useRef(null);
   const [confirmUninstall, setConfirmUninstall] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
   const [relink, setRelink] = useState(false);
   const [enableConflicts, setEnableConflicts] = useState(null);
+  const [showDesc, setShowDesc] = useState(false);
+  const [lightbox, setLightbox] = useState(null);
 
   useEffect(() => setNotes(mod.notes || ''), [mod.id]);
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (lightboxRef.current !== null) setLightbox(null);
+      else onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -40,7 +51,11 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
     else run(() => api.mods.enable(mod.id), 'detail.msg.enabled');
   };
 
+  lightboxRef.current = lightbox;
   const cover = coverUrl(mod);
+  const gallery = mod.nexus?.gallery || [];
+  const upd = mod.updateInfo?.available ? mod.updateInfo : null;
+  const missing = requirements.filter((r) => !r.ok);
   const nx = mod.nexus;
   const showLink = !nx || nx.status !== 'ok' || relink;
 
@@ -55,6 +70,11 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
           <div className="detail-cover">{cover ? <img src={cover} alt="" /> : <PuzzleIcon width={72} height={72} />}</div>
           <div className="detail-info">
             <h1>{nx?.name || mod.name}</h1>
+            {upd && (
+              <a className="update-pill" href={nx?.url ? `${nx.url}?tab=files` : undefined} target="_blank" rel="noreferrer">
+                ⬆ {t('upd.available', { from: mod.installedVersion || '?', to: upd.latestVersion })}
+              </a>
+            )}
             <div className="chips">
               {nx?.category && <span className="chip strong">{nx.category}</span>}
               {mod.kinds.map((k) => (
@@ -70,10 +90,10 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
                   <dd>{nx.author}</dd>
                 </>
               )}
-              {nx?.version && (
+              {(mod.installedVersion || nx?.version) && (
                 <>
                   <dt>{t('detail.version')}</dt>
-                  <dd>{nx.version}</dd>
+                  <dd>{mod.installedVersion || nx.version}</dd>
                 </>
               )}
               <dt>{t('detail.installedAt')}</dt>
@@ -151,23 +171,70 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
 
         <nav className="tabs">
           {[
-            ['sobre', t('detail.tab.about')],
+            ['sobre', t('detail.tab.about'), missing.length ? '!' : null],
+            ['comandos', t('detail.tab.commands'), (mod.commands || []).length || null],
             ['arquivos', t('detail.tab.files', { n: mod.files.length })],
             ['notas', t('detail.tab.notes')],
-          ].map(([id, label]) => (
+          ].map(([id, label, badge]) => (
             <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
               {label}
+              {badge && <span className={`tab-badge ${badge === '!' ? 'warn' : ''}`}>{badge}</span>}
             </button>
           ))}
         </nav>
 
         <div className="tab-body">
           {tab === 'sobre' && (
-            <div>
+            <div className="about">
               {nx?.summary ? <p className="summary">{nx.summary}</p> : <p className="muted">{t('detail.noDescription')}</p>}
-              <p className="muted small">{t('detail.nextStage')}</p>
+
+              {requirements.length > 0 && (
+                <section className="reqs">
+                  <h4 className="cmd-title">{t('req.title')}</h4>
+                  {requirements.map((r) => (
+                    <div key={r.key} className={`req ${r.ok ? 'ok' : 'missing'}`}>
+                      <span className="req-icon">{r.ok ? '✓' : '!'}</span>
+                      <span className="req-name">{r.name}</span>
+                      <span className="muted small">
+                        {r.ok ? t('req.ok') : r.notes === 'args' ? t('req.args') : t('req.missing')}
+                        {r.source === 'nexus' ? ` · ${t('req.fromNexus')}` : ''}
+                      </span>
+                      {!r.ok && r.url && (
+                        <a className="ghost-btn small" href={r.url} target="_blank" rel="noreferrer">
+                          Nexus
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                  {missing.length > 0 && <p className="muted small">{t('req.never')}</p>}
+                </section>
+              )}
+              {nx?.dlc?.length > 0 && <p className="muted small">{t('req.dlc', { list: nx.dlc.join(', ') })}</p>}
+
+              {gallery.length > 0 && (
+                <section>
+                  <h4 className="cmd-title">{t('gallery.title')}</h4>
+                  <div className="gallery">
+                    {gallery.map((g, i) => (
+                      <button key={g} className="gallery-item" onClick={() => setLightbox(i)}>
+                        <img src={galleryUrl(mod, g)} alt="" loading="lazy" />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {nx?.description && (
+                <section>
+                  <button className="ghost-btn small" onClick={() => setShowDesc(!showDesc)}>
+                    {showDesc ? t('desc.hide') : t('desc.show')}
+                  </button>
+                  {showDesc && <div className="bb" dangerouslySetInnerHTML={{ __html: bbcodeToHtml(nx.description) }} />}
+                </section>
+              )}
             </div>
           )}
+          {tab === 'comandos' && <CommandsTab mod={mod} notify={notify} />}
           {tab === 'arquivos' && (
             <ul className="file-list mono">
               {mod.files.map((f) => (
@@ -184,6 +251,22 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey }) {
             </div>
           )}
         </div>
+
+        {lightbox !== null && gallery[lightbox] && (
+          <div className="lightbox" onClick={() => setLightbox(null)}>
+            <img src={galleryUrl(mod, gallery[lightbox])} alt="" onClick={(e) => e.stopPropagation()} />
+            {gallery.length > 1 && (
+              <>
+                <button className="lb-nav prev" onClick={(e) => (e.stopPropagation(), setLightbox((lightbox - 1 + gallery.length) % gallery.length))}>
+                  ‹
+                </button>
+                <button className="lb-nav next" onClick={(e) => (e.stopPropagation(), setLightbox((lightbox + 1) % gallery.length))}>
+                  ›
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         {confirmUninstall && (
           <Confirm

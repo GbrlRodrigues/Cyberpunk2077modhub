@@ -9,6 +9,12 @@ const crypto = require('crypto');
 const F = require('./core/fsutil');
 const { ModManager } = require('./core/modManager');
 const { NexusClient, parseNexusUrl } = require('./core/nexus');
+const { parseCommands, suggestFromDescription } = require('./core/commands');
+const { computeRequirements } = require('./core/requirements');
+const Saves = require('./core/saves');
+const { diagnose } = require('./core/diagnostics');
+const GameVersion = require('./core/gameVersion');
+const Companion = require('./core/companion');
 
 const DEV = process.env.MODHUB_DEV === '1';
 const MIME = {
@@ -46,7 +52,54 @@ const DEFAULT_SETTINGS = {
   logoRecolor: true,
   bgFile: null,
   appearanceVersion: 0,
+  // v0.4
+  overlay: true,
+  autoBackup: true,
+  backupDir: null, // padrão: Documentos/Cyberpunk 2077 ModHub/Backup dos saves
+  savesDir: null, // padrão: Jogos Salvos/CD Projekt Red/Cyberpunk 2077
+  previousSession: null,
+  lastUpdateCheck: null,
+  gameVersion: null,
+  patchNotice: null,
+  crashNotice: null,
 };
+
+const backupDir = () => settings.backupDir || path.join(app.getPath('documents'), 'Cyberpunk 2077 ModHub', 'Backup dos saves');
+const savesDir = () => settings.savesDir || Saves.defaultSavesDir();
+let backedUpThisSession = false;
+
+/** Backup automático antes da primeira mudança nos mods (no máximo a cada 6 h). */
+async function autoBackup() {
+  if (!settings.autoBackup || backedUpThisSession) return;
+  backedUpThisSession = true;
+  const info = await Saves.info(backupDir());
+  if (info && Date.now() - new Date(info.date).getTime() < 6 * 3600_000) return;
+  if (!fs.existsSync(savesDir())) return;
+  try {
+    const meta = await Saves.backup(savesDir(), backupDir());
+    send('notice', { kind: 'backup', meta, path: backupDir() });
+  } catch (err) {
+    send('notice', { kind: 'backup-error', message: err.message });
+  }
+}
+
+const OVERLAY_LABELS = {
+  'pt-BR': { search: 'Buscar', run: 'Executar', empty: 'Nenhum comando salvo ainda. Adicione na aba Comandos de cada mod no ModHub.' },
+  en: { search: 'Search', run: 'Run', empty: 'No commands saved yet. Add them in each mod\'s Commands tab in ModHub.' },
+};
+let companionTimer = null;
+function syncCompanion() {
+  clearTimeout(companionTimer);
+  companionTimer = setTimeout(async () => {
+    try {
+      if (!settings.gameDir) return;
+      if (!settings.overlay) return Companion.remove(settings.gameDir);
+      await Companion.sync(settings.gameDir, await manager.listMods(), OVERLAY_LABELS[settings.language] || OVERLAY_LABELS['pt-BR']);
+    } catch {
+      /* o overlay é opcional: nunca atrapalha o resto */
+    }
+  }, 400);
+}
 let settings = { ...DEFAULT_SETTINGS };
 
 async function loadSettings() {
@@ -64,7 +117,10 @@ let nexus;
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
-const notifyMods = () => send('mods:changed');
+const notifyMods = () => {
+  send('mods:changed');
+  syncCompanion();
+};
 
 // ---------- atividade (página de downloads/instalações) ----------
 
@@ -85,13 +141,14 @@ function updateActivity(id, patch) {
 
 /** Tenta vincular ao Nexus automaticamente (pelo nome do arquivo ou MD5). */
 async function autoLinkNexus(mod) {
-  if (!settings.apiKey || mod.nexus?.status === 'ok') return;
+  if (!settings.apiKey || (mod.nexus?.status === 'ok' && !mod.nexus?.needsRefresh)) return;
   try {
     let modId = mod.nexus?.modId || null;
     if (!modId && mod.md5) modId = await nexus.findByMd5(mod.md5);
     if (!modId) return;
     const info = await nexus.fetchAndCache(modId, mod.id);
-    await manager.updateMod(mod.id, { nexus: info });
+    // Acabou de instalar: a versão do Nexus é a instalada.
+    await manager.updateMod(mod.id, { nexus: info, installedVersion: info.version, updateInfo: null });
   } catch (err) {
     if (mod.nexus) await manager.updateMod(mod.id, { nexus: { ...mod.nexus, status: 'falhou', error: err.message } });
   }
@@ -130,6 +187,7 @@ async function startInstall(source) {
 }
 
 async function commit(activityId, planId) {
+  await autoBackup();
   updateActivity(activityId, { status: 'instalando' });
   const mod = await manager.commitInstall(planId);
   const plan = activity.find((a) => a.id === activityId)?.plan;
@@ -140,6 +198,7 @@ async function commit(activityId, planId) {
       : `${plan.absorb.count} de ${plan.fileCount} arquivos já estavam no jogo e foram reconhecidos.`;
     if (mod.mergedFrom?.length) message += ` Juntou: ${mod.mergedFrom.join(', ')}.`;
   }
+  if (mod.replaced) message = `Atualizou a versão anterior${mod.replaced.version ? ` (${mod.replaced.version})` : ''}, mantendo notas e comandos. ${message}`.trim();
   updateActivity(activityId, {
     status: 'concluido',
     percent: 100,
@@ -169,6 +228,7 @@ function registerIpc() {
   handle('settings:set', async (patch) => {
     settings = { ...settings, ...patch };
     await saveSettings();
+    if ('language' in patch || 'gameDir' in patch) syncCompanion();
     return { ...settings };
   });
   handle('settings:pickGameDir', async () => {
@@ -269,6 +329,78 @@ function registerIpc() {
     return { ...settings };
   });
 
+  // ---------- comandos ----------
+  handle('commands:parse', async (text) => parseCommands(text));
+  handle('commands:suggest', async (id) => {
+    const mod = await manager.getMod(id);
+    return suggestFromDescription(mod?.nexus?.description || '');
+  });
+
+  // ---------- atualizações e requisitos ----------
+  handle('mods:checkUpdates', async () => checkUpdates());
+  handle('mods:requirements', async () => {
+    if (!settings.gameDir) return {};
+    return computeRequirements(settings.gameDir, await manager.listMods(), settings);
+  });
+
+  // ---------- overlay ----------
+  handle('overlay:status', async () => ({
+    enabled: !!settings.overlay,
+    cet: settings.gameDir ? await Companion.cetInstalled(settings.gameDir) : false,
+    path: settings.gameDir ? path.join(settings.gameDir, Companion.REL_DIR) : null,
+  }));
+  handle('overlay:set', async (on) => {
+    settings.overlay = !!on;
+    await saveSettings();
+    syncCompanion();
+    return { ...settings };
+  });
+
+  // ---------- backup dos saves ----------
+  handle('saves:info', async () => ({
+    savesDir: savesDir(),
+    savesExists: fs.existsSync(savesDir()),
+    backupDir: backupDir(),
+    backup: await Saves.info(backupDir()),
+    auto: !!settings.autoBackup,
+  }));
+  handle('saves:backup', async () => {
+    const meta = await Saves.backup(savesDir(), backupDir());
+    backedUpThisSession = true;
+    return meta;
+  });
+  handle('saves:open', async (which) => {
+    const dir = which === 'saves' ? savesDir() : backupDir();
+    if (!fs.existsSync(dir)) throw new Error('Pasta não encontrada.');
+    shell.openPath(dir);
+  });
+  handle('saves:pickDir', async (which) => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled) return null;
+    if (which === 'saves') settings.savesDir = r.filePaths[0];
+    else settings.backupDir = path.join(r.filePaths[0], 'Backup dos saves Cyberpunk');
+    await saveSettings();
+    return { ...settings };
+  });
+
+  // ---------- diagnóstico ----------
+  handle('diag:run', async () => {
+    if (!settings.gameDir) throw new Error('Pasta do jogo não configurada. Abra as Configurações.');
+    return diagnose(settings.gameDir, await manager.listMods(), { lastSession: settings.lastSession, previousSession: settings.previousSession });
+  });
+  handle('diag:open', async (target) => {
+    const p = path.isAbsolute(target) ? target : path.join(settings.gameDir, target);
+    if (!p.startsWith(settings.gameDir) && !p.includes('CD Projekt Red')) throw new Error('Caminho inválido.');
+    if (fs.existsSync(p)) shell.openPath(p);
+    else throw new Error('Pasta não encontrada.');
+  });
+  handle('notice:dismiss', async (kind) => {
+    if (kind === 'patch') settings.patchNotice = null;
+    if (kind === 'crash') settings.crashNotice = null;
+    await saveSettings();
+    return { ...settings };
+  });
+
   handle('app:version', async () => app.getVersion());
   handle('update:install', async () => {
     if (updater) updater.quitAndInstall();
@@ -284,16 +416,19 @@ function registerIpc() {
   });
   handle('mod:enableConflicts', async (id) => manager.enableConflicts(id));
   handle('mod:enable', async (id) => {
+    await autoBackup();
     const m = await manager.run(() => manager.enable(id));
     notifyMods();
     return m;
   });
   handle('mod:disable', async (id) => {
+    await autoBackup();
     const m = await manager.run(() => manager.disable(id));
     notifyMods();
     return m;
   });
   handle('mod:uninstall', async (id) => {
+    await autoBackup();
     await manager.run(() => manager.uninstall(id));
     notifyMods();
     return true;
@@ -307,7 +442,13 @@ function registerIpc() {
     const modId = parseNexusUrl(input);
     if (!modId) throw new Error('Link inválido. Cole o endereço da página do mod no Nexus.');
     const info = await nexus.fetchAndCache(modId, id);
-    const m = await manager.updateMod(id, { nexus: info });
+    const cur = await manager.getMod(id);
+    const sameMod = Number(cur?.nexus?.modId) === Number(modId);
+    const m = await manager.updateMod(id, {
+      nexus: info,
+      installedVersion: sameMod && cur?.installedVersion ? cur.installedVersion : info.version,
+      updateInfo: null,
+    });
     notifyMods();
     return m;
   });
@@ -315,7 +456,7 @@ function registerIpc() {
     const mod = await manager.getMod(id);
     if (!mod?.nexus?.modId) throw new Error('Este mod não está vinculado ao Nexus.');
     const info = await nexus.fetchAndCache(mod.nexus.modId, id);
-    const m = await manager.updateMod(id, { nexus: info });
+    const m = await manager.updateMod(id, { nexus: info, installedVersion: mod.installedVersion || info.version });
     notifyMods();
     return m;
   });
@@ -372,7 +513,9 @@ function registerIpc() {
     if (!exe || !fs.existsSync(exe)) throw new Error('Executável do jogo não encontrado. Confira nas Configurações.');
     const args = settings.launchArgs.trim() ? settings.launchArgs.trim().split(/\s+/) : [];
     spawn(exe, args, { cwd: path.dirname(exe), detached: true, stdio: 'ignore' }).unref();
+    settings.previousSession = settings.lastSession;
     settings.lastSession = new Date().toISOString();
+    settings.crashNotice = null;
     await saveSettings();
     if (settings.closeOnLaunch) setTimeout(() => app.quit(), 1500);
     return settings.lastSession;
@@ -442,7 +585,61 @@ app.whenReady().then(async () => {
   registerIpc();
   createWindow();
   setupUpdater();
+  win.webContents.once('did-finish-load', () => startupChecks().catch(() => {}));
 });
+
+// ---------- verificações ao abrir ----------
+
+async function checkUpdates() {
+  const mods = (await manager.listMods()).filter((m) => m.nexus?.modId && m.nexus?.status === 'ok');
+  if (!mods.length) return { checked: 0, available: 0 };
+  const result = await nexus.checkUpdates(mods.map((m) => Number(m.nexus.modId)));
+  let available = 0;
+  for (const m of mods) {
+    const r = result.get(Number(m.nexus.modId));
+    if (!r) continue;
+    const installed = m.installedVersion || m.nexus.version;
+    const has = !!(r.latestVersion && installed && r.latestVersion !== installed);
+    if (has) available++;
+    const nexusPatch = r.requirements ? { ...m.nexus, requirements: r.requirements, dlc: r.dlc } : m.nexus;
+    await manager.updateMod(m.id, {
+      installedVersion: installed,
+      nexus: nexusPatch,
+      updateInfo: { latestVersion: r.latestVersion, updatedAt: r.updatedAt, available: has, checkedAt: new Date().toISOString() },
+    });
+  }
+  settings.lastUpdateCheck = new Date().toISOString();
+  await saveSettings();
+  notifyMods();
+  return { checked: mods.length, available };
+}
+
+async function startupChecks() {
+  syncCompanion();
+  if (!settings.gameDir) return;
+  // Patch do jogo
+  if (settings.exePath && fs.existsSync(settings.exePath)) {
+    const cur = await GameVersion.readGameVersion(settings.exePath);
+    if (cur && GameVersion.changed(settings.gameVersion, cur)) {
+      settings.patchNotice = { from: settings.gameVersion?.version || null, to: cur.version || null, date: new Date().toISOString() };
+    }
+    if (cur) settings.gameVersion = cur;
+    await saveSettings();
+  }
+  // Crash na última sessão
+  if (settings.lastSession) {
+    const d = await diagnose(settings.gameDir, await manager.listMods(), { lastSession: settings.lastSession, previousSession: settings.previousSession }).catch(() => null);
+    if (d?.crash && (!settings.crashNotice || settings.crashNotice.date !== d.crash.date)) {
+      settings.crashNotice = { date: d.crash.date, errors: d.totalErrors };
+      await saveSettings();
+    }
+  }
+  send('settings:changed', { ...settings });
+  // Atualizações de mods: no máximo a cada 12 h
+  if (settings.apiKey && (!settings.lastUpdateCheck || Date.now() - new Date(settings.lastUpdateCheck).getTime() > 12 * 3600_000)) {
+    checkUpdates().catch(() => {});
+  }
+}
 
 // ---------- atualização automática (só no app instalado) ----------
 

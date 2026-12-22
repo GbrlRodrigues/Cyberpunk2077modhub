@@ -27,6 +27,17 @@ export function createMock() {
     files: [`archive/pc/mod/${name.replace(/\s/g, '')}.archive`, `r6/scripts/${name.replace(/\s/g, '')}/main.reds`],
     ownedDirs: [],
     notes: '',
+    installedVersion: `1.${i}.0`,
+    updateInfo: i === 1 || i === 6 ? { available: true, latestVersion: `1.${i + 1}.0` } : null,
+    commands:
+      i === 1
+        ? [
+            { id: 'c1', type: 'hotkey', keys: 'F5', desc: 'Abrir o menu de aparências' },
+            { id: 'c2', type: 'hotkey', keys: 'Ctrl + X', desc: 'Modo foto rápido' },
+            { id: 'c3', type: 'console', code: 'Game.AddToInventory("Items.money", 100000)', desc: 'Adicionar 100 mil eddies' },
+            { id: 'c4', type: 'console', code: 'Game.GetPlayer():SetWarningMessage("ModHub")', desc: '' },
+          ]
+        : [],
     nexus:
       i % 4 === 3
         ? null
@@ -39,7 +50,10 @@ export function createMock() {
             version: `1.${i}.0`,
             summary: 'Descrição curta do mod que vem do Nexus. Aparece na página de detalhes.',
             url: `https://www.nexusmods.com/cyberpunk2077/mods/${1000 + i}`,
-            cover: null,
+            cover: window.__mockCover || null,
+            gallery: i === 1 && window.__mockGallery ? window.__mockGallery : [],
+            description: '[b]Recursos[/b]<br />[list][*]Troca de aparência em tempo real[*]Salva presets[/list]<br />[code]Game.AddToInventory("Items.money", 100000)[/code]<br />F5 - Abrir o menu de aparências',
+            requirements: i === 1 ? [{ modId: 107, modName: 'Cyber Engine Tweaks' }, { modId: 4885, modName: 'Mod Settings' }] : [],
           },
   }));
   let settings = {
@@ -58,6 +72,11 @@ export function createMock() {
     bgFile: window.__mockBg || null,
     appearanceVersion: 1,
     customFonts: window.__mockFonts || [],
+    overlay: true,
+    autoBackup: true,
+    gameVersion: { version: '2.31' },
+    patchNotice: window.__mockNotices ? { from: '2.3', to: '2.31' } : null,
+    crashNotice: window.__mockNotices ? { date: new Date(now - 25 * 3600000).toISOString() } : null,
     titleFont: window.__mockTitleFont || null,
     bodyFont: window.__mockBodyFont || 'auto',
   };
@@ -100,6 +119,23 @@ export function createMock() {
       refreshNexus: (id) => wait(find(id)),
       openFolder: () => wait(),
       onChanged: (f) => (listeners.mods.add(f), () => listeners.mods.delete(f)),
+      checkUpdates: () => wait({ checked: 9, available: 2 }),
+      requirements: () =>
+        wait(
+          Object.fromEntries(
+            mods.map((m, i) => [
+              m.id,
+              i === 1
+                ? [
+                    { key: 'cet', name: 'Cyber Engine Tweaks', ok: true, source: 'tipo' },
+                    { key: 'nexus:4885', name: 'Mod Settings', ok: false, source: 'nexus', url: 'https://www.nexusmods.com/cyberpunk2077/mods/4885' },
+                  ]
+                : i === 4
+                  ? [{ key: 'redscript', name: 'redscript', ok: false, source: 'tipo', url: 'https://www.nexusmods.com/cyberpunk2077/mods/1511' }]
+                  : [{ key: 'archivexl', name: 'ArchiveXL', ok: true, source: 'tipo' }],
+            ]),
+          ),
+        ),
     },
     install: {
       start: () => wait([]),
@@ -133,6 +169,46 @@ export function createMock() {
       addFonts: () => wait({ ...settings }),
       removeFont: (file) => wait((settings = { ...settings, customFonts: settings.customFonts.filter((f) => f.file !== file) })),
     },
-    app: { version: () => wait('0.3.0'), installUpdate: () => wait(), onUpdateReady: () => () => {} },
+    app: { version: () => wait('0.4.0'), installUpdate: () => wait(), onUpdateReady: () => () => {} },
+    commands: {
+      parse: () => wait({ hotkeys: [{ keys: 'F6', desc: 'Abrir catálogo' }], console: [{ code: 'Game.AddToInventory("Items.money", 5000)', desc: 'Dinheiro' }], notes: 'Requer CET 1.30' }),
+      suggest: () => wait({ hotkeys: [{ keys: 'F5', desc: 'Abrir o menu de aparências' }], console: [] }),
+    },
+    overlay: { status: () => wait({ enabled: true, cet: true, path: 'C:\\Games\\Cyberpunk 2077\\bin\\x64\\plugins\\cyber_engine_tweaks\\mods\\ModHubCompanion' }), set: (on) => wait((settings = { ...settings, overlay: on })) },
+    saves: {
+      info: () =>
+        wait({
+          savesDir: 'C:\\Users\\Gabriel\\Saved Games\\CD Projekt Red\\Cyberpunk 2077',
+          savesExists: true,
+          backupDir: 'C:\\Users\\Gabriel\\Documents\\Cyberpunk 2077 ModHub\\Backup dos saves',
+          backup: { date: new Date(now - 5 * 3600000).toISOString(), files: 412, size: 1_380_000_000 },
+          auto: true,
+        }),
+      backup: () => wait({ files: 412, size: 1_380_000_000 }),
+      open: () => wait(),
+      pickDir: () => wait({ ...settings }),
+    },
+    diag: {
+      run: () =>
+        wait({
+          since: new Date(now - 26 * 3600000).toISOString(),
+          crash: { date: new Date(now - 25 * 3600000).toISOString(), path: 'x' },
+          recentMods: [{ id: 'mock-0', name: 'Cyber Engine Tweaks', installedAt: new Date(now - 27 * 3600000).toISOString() }],
+          totalErrors: 2,
+          sources: [
+            {
+              source: 'redscript',
+              file: 'r6/logs/redscript_rCURRENT.log',
+              warnings: 3,
+              errors: [
+                { text: '[ERROR] At Better Netrunning/Main.reds:42: Function NetrunnerHack is not defined', mod: { id: 'mock-4', name: 'Better Netrunning' } },
+                { text: '[ERROR] Script compilation failed', mod: null },
+              ],
+            },
+          ],
+        }),
+      open: () => wait(),
+    },
+    notices: { dismiss: (k) => wait((settings = { ...settings, [k === 'patch' ? 'patchNotice' : 'crashNotice']: null })), on: () => () => {}, onSettings: () => () => {} },
   };
 }

@@ -8,6 +8,8 @@ import HomePage from './pages/HomePage.jsx';
 import ModsPage from './pages/ModsPage.jsx';
 import DownloadsPage from './pages/DownloadsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import ToolsPage from './pages/ToolsPage.jsx';
+import { formatDate } from './api.js';
 
 const FINISHED = ['concluido', 'erro', 'cancelado'];
 
@@ -28,6 +30,7 @@ export default function App() {
   const [dragging, setDragging] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [update, setUpdate] = useState(null);
+  const [requirements, setRequirements] = useState({});
 
   const t = useMemo(() => makeT(settings.language || 'pt-BR'), [settings.language]);
   const openRef = useRef(null);
@@ -80,6 +83,7 @@ export default function App() {
     const [list, st] = await Promise.all([api.mods.list(), api.mods.stats()]);
     setMods([...list]);
     setStats(st);
+    api.mods.requirements().then(setRequirements).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -104,10 +108,18 @@ export default function App() {
       if (item.status === 'aguardando') notify(tr('app.needsConfirm', { name: item.name }), 'warn');
     });
     const offUpd = api.app?.onUpdateReady?.((info) => setUpdate(info));
+    const offSet = api.notices?.onSettings?.((s) => setSettings(s));
+    const offNotice = api.notices?.on?.((n) => {
+      const tr = tRef.current;
+      if (n.kind === 'backup') notify(tr('saves.autoDone', { path: n.path }));
+      if (n.kind === 'backup-error') notify(tr.server(n.message), 'error');
+    });
     return () => {
       offMods();
       offAct();
       offUpd?.();
+      offSet?.();
+      offNotice?.();
     };
   }, []);
 
@@ -172,10 +184,25 @@ export default function App() {
   return (
     <I18n.Provider value={t}>
       <div className="app">
-        <TopBar page={page} setPage={setPage} stats={stats} busyCount={busyCount} />
+        <TopBar page={page} setPage={setPage} stats={stats} busyCount={busyCount} toolsAlert={!!settings.crashNotice} />
+        <NoticeBar settings={settings} setSettings={setSettings} setPage={setPage} />
         <main className="content" key={page}>
           {page === 'home' && <HomePage setPage={setPage} settings={settings} stats={stats} />}
-          {page === 'mods' && <ModsPage mods={mods} onOpen={setOpenId} notify={notify} gameReady={gameReady} />}
+          {page === 'mods' && (
+            <ModsPage mods={mods} onOpen={setOpenId} notify={notify} gameReady={gameReady} requirements={requirements} hasApiKey={!!settings.apiKey} />
+          )}
+          {page === 'tools' && (
+            <ToolsPage
+              settings={settings}
+              setSettings={setSettings}
+              notify={notify}
+              mods={mods}
+              onOpenMod={(id) => {
+                setPage('mods');
+                setOpenId(id);
+              }}
+            />
+          )}
           {page === 'downloads' && (
             <DownloadsPage
               activity={activity}
@@ -191,7 +218,9 @@ export default function App() {
         </main>
         <BottomBar settings={settings} onLaunch={launch} launching={launching} update={update} onUpdate={() => api.app.installUpdate()} />
 
-        {openMod && <ModDetail mod={openMod} onClose={() => setOpenId(null)} notify={notify} hasApiKey={!!settings.apiKey} />}
+        {openMod && (
+          <ModDetail mod={openMod} onClose={() => setOpenId(null)} notify={notify} hasApiKey={!!settings.apiKey} requirements={requirements[openMod.id] || []} />
+        )}
 
         {dragging && (
           <div className="drop-overlay">
@@ -208,5 +237,38 @@ export default function App() {
         </div>
       </div>
     </I18n.Provider>
+  );
+}
+
+/** Avisos importantes: patch do jogo e crash na última sessão. Nunca bloqueiam nada. */
+function NoticeBar({ settings, setSettings, setPage }) {
+  const t = useMemo(() => makeT(settings.language || 'pt-BR'), [settings.language]);
+  const dismiss = async (kind) => setSettings(await api.notices.dismiss(kind));
+  const items = [];
+  if (settings.patchNotice)
+    items.push({
+      kind: 'patch',
+      text: settings.patchNotice.to ? t('notice.patch', { to: settings.patchNotice.to }) : t('notice.patchUnknown'),
+      action: null,
+    });
+  if (settings.crashNotice)
+    items.push({ kind: 'crash', text: t('notice.crash', { date: formatDate(settings.crashNotice.date, t.locale, true) }), action: () => setPage('tools') });
+  if (!items.length) return null;
+  return (
+    <div className="notices">
+      {items.map((n) => (
+        <div key={n.kind} className={`notice ${n.kind}`}>
+          <span>{n.text}</span>
+          {n.action && (
+            <button className="ghost-btn small" onClick={n.action}>
+              {t('notice.see')}
+            </button>
+          )}
+          <button className="notice-x" onClick={() => dismiss(n.kind)} title={t('notice.dismiss')}>
+            ✕
+          </button>
+        </div>
+      ))}
+    </div>
   );
 }

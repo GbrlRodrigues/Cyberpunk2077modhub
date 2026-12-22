@@ -346,3 +346,27 @@ test('parar de gerenciar não apaga nada', async () => {
   assert.ok(has(game, 'archive/pc/mod/keep.archive'));
   assert.strictEqual((await mm.scanUnmanaged()).length, 1, 'volta a aparecer para importar');
 });
+
+test('zip novo do mesmo mod atualiza no lugar e mantém notas, comandos e vínculo', async () => {
+  const { root, game, mm } = await setup();
+  const v1 = await makeZip(root, 'Cool Mod-555-1-0-1700000000.zip', { 'archive/pc/mod/cool.archive': 'v1', 'r6/scripts/Cool/old.reds': 'velho' });
+  const { mod: m1 } = await install(mm, v1);
+  await mm.updateMod(m1.id, { notes: 'minhas notas', commands: [{ type: 'hotkey', keys: 'F5', desc: 'menu' }], nexus: { modId: 555, status: 'ok', name: 'Cool Mod', version: '1.0' }, installedVersion: '1.0' });
+  const v2 = await makeZip(root, 'Cool Mod-555-2-0-1700000001.zip', { 'archive/pc/mod/cool.archive': 'v2', 'r6/scripts/Cool/new.reds': 'novo' });
+  const plan = await mm.prepareInstall(v2);
+  assert.strictEqual(plan.replaces.id, m1.id);
+  assert.strictEqual(plan.conflicts.length, 0, 'a versão antiga não conta como conflito');
+  const m2 = await mm.commitInstall(plan.planId);
+  const mods = await mm.listMods();
+  assert.strictEqual(mods.length, 1);
+  assert.strictEqual(read(game, 'archive/pc/mod/cool.archive'), 'v2');
+  assert.ok(!has(game, 'r6/scripts/Cool/old.reds'), 'arquivo que só existia na versão antiga sai');
+  assert.ok(has(game, 'r6/scripts/Cool/new.reds'));
+  assert.strictEqual(m2.notes, 'minhas notas');
+  assert.strictEqual(m2.commands.length, 1);
+  assert.strictEqual(m2.nexus.needsRefresh, true);
+  assert.strictEqual(m2.replaced.version, '1.0');
+  await mm.uninstall(m2.id);
+  assert.ok(!has(game, 'archive/pc/mod/cool.archive'));
+  assert.ok(!has(game, 'r6/scripts/Cool'));
+});

@@ -320,6 +320,7 @@ async function scanGame(gameDir) {
   for (const [dir, kind] of containers) {
     for (const e of await listDir(path.join(gameDir, dir))) {
       const rel = `${dir}/${e.name}`;
+      if (dir === CET_MODS && e.name === 'ModHubCompanion') continue; // mod interno do app
       let files;
       if (e.isDirectory()) files = (await walkFiles(path.join(gameDir, rel))).map((f) => `${rel}/${f}`);
       else if (!e.isFile()) continue;

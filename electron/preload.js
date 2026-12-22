@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('modhub', {
     disable: (id) => call('mod:disable', id),
     uninstall: (id) => call('mod:uninstall', id),
     forget: (id) => call('mod:forget', id),
+    checkUpdates: () => call('mods:checkUpdates'),
+    requirements: () => call('mods:requirements'),
     linkNexus: (id, input) => call('mod:linkNexus', id, input),
     refreshNexus: (id) => call('mod:refreshNexus', id),
     openFolder: (id) => call('mod:openFolder', id),
@@ -54,6 +56,29 @@ contextBridge.exposeInMainWorld('modhub', {
     adopt: (entries) => call('scan:adopt', entries),
   },
   game: { launch: () => call('game:launch') },
+  commands: {
+    parse: (text) => call('commands:parse', text),
+    suggest: (id) => call('commands:suggest', id),
+  },
+  overlay: {
+    status: () => call('overlay:status'),
+    set: (on) => call('overlay:set', on),
+  },
+  saves: {
+    info: () => call('saves:info'),
+    backup: () => call('saves:backup'),
+    open: (which) => call('saves:open', which),
+    pickDir: (which) => call('saves:pickDir', which),
+  },
+  diag: {
+    run: () => call('diag:run'),
+    open: (target) => call('diag:open', target),
+  },
+  notices: {
+    dismiss: (kind) => call('notice:dismiss', kind),
+    on: (fn) => on('notice', fn),
+    onSettings: (fn) => on('settings:changed', fn),
+  },
   appearance: {
     pick: (kind) => call('appearance:pick', kind),
     clear: (kind) => call('appearance:clear', kind),

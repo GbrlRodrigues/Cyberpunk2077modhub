@@ -1,8 +1,8 @@
-import { GearIcon, HomeIcon, GridIcon, DownloadIcon } from './Icons.jsx';
+import { GearIcon, HomeIcon, GridIcon, DownloadIcon, ToolsIcon } from './Icons.jsx';
 import { formatSize, timeAgo } from '../api.js';
 import { useT } from '../i18n.js';
 
-export function TopBar({ page, setPage, stats, busyCount }) {
+export function TopBar({ page, setPage, stats, busyCount, toolsAlert }) {
   const t = useT();
   const NavBtn = ({ id, title, children }) => (
     <button className={`icon-btn ${page === id ? 'active' : ''}`} title={title} onClick={() => setPage(id)}>
@@ -20,6 +20,10 @@ export function TopBar({ page, setPage, stats, busyCount }) {
         </NavBtn>
         <NavBtn id="mods" title={t('nav.mods')}>
           <GridIcon />
+        </NavBtn>
+        <NavBtn id="tools" title={t('nav.tools')}>
+          <ToolsIcon />
+          {toolsAlert && <span className="badge">!</span>}
         </NavBtn>
       </div>
       <div className="topbar-right">

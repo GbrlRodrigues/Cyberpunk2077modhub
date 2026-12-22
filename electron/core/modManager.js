@@ -254,6 +254,14 @@ class ModManager {
       throw new Error('Não reconheci a estrutura deste mod. Nenhum arquivo foi instalado.');
     }
 
+    // Versão nova de um mod que já existe? (mesmo ID do Nexus, ou mesmo nome)
+    const existing = Object.values(this.state.mods).find(
+      (m) =>
+        (parsed.nexusId && Number(m.nexus?.modId) === Number(parsed.nexusId)) ||
+        (!isDir && m.source === 'arquivo' && m.name.toLowerCase() === name.toLowerCase()),
+    );
+    const replaces = existing ? { id: existing.id, name: existing.nexus?.name || existing.name } : null;
+
     // Arquivos idênticos que já estão no jogo (instalados à mão ou importados)
     // são assumidos por este mod, sem copiar nada.
     const game = this.game();
@@ -265,7 +273,7 @@ class ModManager {
       if (adoptable && (await this.sameFile(m.src, path.join(game, m.rel)))) absorb.push({ rel: m.rel, owner });
       else toInstall.push(m.rel);
     }
-    const conflicts = await this.conflictsFor(toInstall, null);
+    const conflicts = await this.conflictsFor(toInstall, replaces?.id || null);
     let size = 0;
     for (const m of layout.mappings) size += await F.fileSize(m.src);
 
@@ -286,6 +294,7 @@ class ModManager {
       size,
       conflicts,
       absorb,
+      replaces,
     };
     this.plans.set(planId, plan);
     return this.publicPlan(plan);
@@ -302,6 +311,7 @@ class ModManager {
       size: plan.size,
       conflicts: plan.conflicts,
       absorb: this.absorbSummary(plan.absorb),
+      replaces: plan.replaces,
       nexusIdFromName: plan.nexusIdFromName,
     };
   }
@@ -328,6 +338,14 @@ class ModManager {
     const id = crypto.randomUUID();
     const game = this.game();
 
+    // Atualização no lugar: remove a versão antiga (guardando notas, comandos e capa).
+    let old = null;
+    if (plan.replaces && this.state.mods[plan.replaces.id]) {
+      old = { ...this.state.mods[plan.replaces.id] };
+      await this.uninstallNow(plan.replaces.id, { keepData: true });
+      plan.absorb = plan.absorb.filter((a) => a.owner !== plan.replaces.id);
+    }
+
     // Pastas candidatas a "do mod" (para limpar resíduos na desinstalação).
     const candidates = new Map();
     for (const m of plan.mappings) {
@@ -352,6 +370,17 @@ class ModManager {
       commands: [],
       notes: '',
     };
+    if (old) {
+      mod.commands = old.commands || [];
+      mod.notes = old.notes || '';
+      if (old.nexus?.status === 'ok') mod.nexus = { ...old.nexus, needsRefresh: true };
+      mod.replaced = { name: old.nexus?.name || old.name, version: old.installedVersion || old.nexus?.version || null };
+      const from = this.modDataDir(old.id);
+      if (await F.exists(from)) {
+        await F.ensureDir(path.dirname(this.modDataDir(id)));
+        await fsp.rename(from, this.modDataDir(id));
+      }
+    }
     this.state.mods[id] = mod;
 
     try {
@@ -496,7 +525,7 @@ class ModManager {
     return this.uninstallNow(id);
   }
 
-  async uninstallNow(id) {
+  async uninstallNow(id, { keepData = false } = {}) {
     await this.load();
     const mod = this.state.mods[id];
     if (!mod) throw new Error('Mod não encontrado.');
@@ -526,7 +555,7 @@ class ModManager {
 
     delete this.state.mods[id];
     await this.save();
-    await fsp.rm(this.modDataDir(id), { recursive: true, force: true });
+    if (!keepData) await fsp.rm(this.modDataDir(id), { recursive: true, force: true });
     return true;
   }
 
@@ -610,7 +639,7 @@ class ModManager {
     await this.load();
     const mod = this.state.mods[id];
     if (!mod) throw new Error('Mod não encontrado.');
-    const allowed = ['name', 'nexus', 'commands', 'notes', 'category'];
+    const allowed = ['name', 'nexus', 'commands', 'notes', 'category', 'installedVersion', 'updateInfo'];
     for (const k of allowed) if (k in patch) mod[k] = patch[k];
     await this.save();
     return mod;

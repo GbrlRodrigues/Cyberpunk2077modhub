@@ -4,7 +4,7 @@ Gerenciador de mods para Cyberpunk 2077, no estilo do Content Manager do Assetto
 Instala mods a partir de `.zip`, `.7z`, `.rar` ou pasta, liga e desliga sem apagar,
 desinstala sem deixar lixo e mostra tudo num grid com capa e categoria do Nexus Mods.
 
-> **Status:** v0.3. Veja o [roteiro](#roteiro) para o que vem a seguir.
+> **Status:** v0.4. Veja o [roteiro](#roteiro) para o que vem a seguir.
 
 ## Instalação
 
@@ -106,6 +106,28 @@ Duas formas de trazer para o ModHub o que você instalou à mão:
 
 Mods importados podem **parar de ser gerenciados** (somem do ModHub, mas nada é apagado).
 
+### Comandos e overlay no jogo
+Na aba **Comandos** de cada mod, cole o texto da página do mod: o app separa atalhos de
+teclado e comandos de console (e pode sugerir a partir da descrição do Nexus). Eles aparecem
+no **overlay no jogo**: o ModHub instala um pequeno mod de CET ("ModHub Companion") que mostra,
+no menu do CET, os comandos dos mods ligados, com busca e um botão para executar cada um.
+
+### Atualizações e requisitos
+- **Verificar atualizações** compara a versão instalada com a do Nexus (automático a cada
+  12 h) e marca os cards com ⬆. Instalar o zip novo de um mod **atualiza no lugar**,
+  mantendo notas, comandos e vínculo.
+- **Requisitos** são deduzidos pelos arquivos (CET, RED4ext, redscript, ArchiveXL, TweakXL,
+  REDmod) e pela lista do Nexus. É só aviso: nunca impede o jogo de abrir.
+
+### Ferramentas
+- **Backup dos saves:** um backup só, substituído a cada vez, numa pasta normal do Windows
+  (`Documentos\Cyberpunk 2077 ModHub\Backup dos saves`, dá para mudar). Automático antes da
+  primeira mudança nos mods, no máximo a cada 6 h.
+- **Ajuda em crash:** lê os logs do CET, RED4ext e redscript e o relatório de crash do jogo
+  da última sessão, ligando erros aos mods e mostrando o que foi instalado logo antes.
+- **Aviso de patch:** quando o jogo atualiza, o app avisa que os frameworks podem precisar de
+  atualização.
+
 ### Nexus Mods
 Com a chave pessoal da API (Configurações), o app descobre o mod pelo nome do arquivo baixado
 do Nexus (`Nome-12345-1-0-1700000000.zip`) ou pelo MD5, e guarda capa, categoria, autor,
@@ -142,9 +164,10 @@ tests/               testes do núcleo com uma pasta de jogo falsa
 
 - [x] **Piloto:** instalar, liga/desliga, desinstalar limpo, conflitos, importar mods
       existentes, grid com filtros, downloads, configurações, launch, Nexus (capa/categoria)
-- [ ] Comandos: extrair blocos de código da descrição + colar e organizar (atalhos,
-      comandos de console, notas)
-- [ ] Galeria de imagens e requisitos (API GraphQL v2 do Nexus)
+- [x] Comandos + overlay no jogo (CET)
+- [x] Galeria (imagens da descrição), requisitos e atualizações de mods
+- [x] Backup dos saves, ajuda em crash, aviso de patch
+- [ ] Saves visual, gráficos com sliders e presets, benchmark, resumo da sessão, mod menu
 - [x] Página inicial com imagem e logo trocáveis
 - [x] Temas, fonte e idioma (PT-BR / EN)
 - [x] Instalador `.exe` com atualização automática

@@ -6,8 +6,22 @@ import ImportDialog from '../components/ImportDialog.jsx';
 
 const categoryOf = (m) => m.nexus?.category || '';
 
-export default function ModsPage({ mods, onOpen, notify, gameReady }) {
+export default function ModsPage({ mods, onOpen, notify, gameReady, requirements = {}, hasApiKey }) {
   const t = useT();
+  const [checking, setChecking] = useState(false);
+  const updates = mods.filter((m) => m.updateInfo?.available).length;
+  const withMissing = mods.filter((m) => m.enabled && (requirements[m.id] || []).some((r) => !r.ok)).length;
+  const checkUpdates = async () => {
+    setChecking(true);
+    try {
+      const r = await api.mods.checkUpdates();
+      notify(r.available ? t('upd.found', { n: r.available }) : t('upd.none', { n: r.checked }));
+    } catch (e) {
+      notify(t.server(e.message), 'error');
+    } finally {
+      setChecking(false);
+    }
+  };
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('recentes');
   const [category, setCategory] = useState('todas');
@@ -23,6 +37,8 @@ export default function ModsPage({ mods, onOpen, notify, gameReady }) {
       if (category !== 'todas' && categoryOf(m) !== category) return false;
       if (status === 'ativos' && !m.enabled) return false;
       if (status === 'desligados' && m.enabled) return false;
+      if (status === 'atualizacao' && !m.updateInfo?.available) return false;
+      if (status === 'requisitos' && !(requirements[m.id] || []).some((r) => !r.ok)) return false;
       return true;
     });
     const byName = (a, b) => (a.nexus?.name || a.name).localeCompare(b.nexus?.name || b.name, t.locale);
@@ -33,7 +49,7 @@ export default function ModsPage({ mods, onOpen, notify, gameReady }) {
     if (sort === 'za') list.sort((a, b) => -byName(a, b));
     if (sort === 'categoria') list.sort((a, b) => categoryOf(a).localeCompare(categoryOf(b), t.locale) || byName(a, b));
     return list;
-  }, [mods, query, sort, category, status]);
+  }, [mods, query, sort, category, status, requirements]);
 
   const run = async (fn) => {
     try {
@@ -69,8 +85,15 @@ export default function ModsPage({ mods, onOpen, notify, gameReady }) {
           <option value="todos">{t('mods.status.all')}</option>
           <option value="ativos">{t('mods.status.on')}</option>
           <option value="desligados">{t('mods.status.off')}</option>
+          <option value="atualizacao">{t('mods.status.updates')}</option>
+          <option value="requisitos">{t('mods.status.reqs')}</option>
         </select>
         <div className="toolbar-spacer" />
+        {hasApiKey && (
+          <button className="ghost-btn" disabled={checking} onClick={checkUpdates}>
+            {checking ? t('upd.checking') : t('upd.check')}
+          </button>
+        )}
         <button className="ghost-btn" disabled={!gameReady} onClick={() => setImporting(true)}>
           {t('mods.import')}
         </button>
@@ -82,6 +105,21 @@ export default function ModsPage({ mods, onOpen, notify, gameReady }) {
         </button>
       </div>
 
+      {(updates > 0 || withMissing > 0) && (
+        <div className="summary-chips">
+          {updates > 0 && (
+            <button className="chip-btn upd" onClick={() => setStatus('atualizacao')}>
+              ⬆ {t('upd.summary', { n: updates })}
+            </button>
+          )}
+          {withMissing > 0 && (
+            <button className="chip-btn warn" onClick={() => setStatus('requisitos')}>
+              ! {t('req.summary', { n: withMissing })}
+            </button>
+          )}
+        </div>
+      )}
+
       {mods.length === 0 ? (
         <div className="empty">
           <PuzzleIcon width={64} height={64} />
@@ -91,7 +129,7 @@ export default function ModsPage({ mods, onOpen, notify, gameReady }) {
       ) : (
         <div className="grid">
           {visible.map((m, i) => (
-            <ModCard key={m.id} mod={m} index={i} onClick={() => onOpen(m.id)} />
+            <ModCard key={m.id} mod={m} index={i} onClick={() => onOpen(m.id)} missing={m.enabled && (requirements[m.id] || []).some((r) => !r.ok)} />
           ))}
           {visible.length === 0 && <div className="muted no-results">{t('mods.noResults')}</div>}
         </div>
@@ -102,7 +140,7 @@ export default function ModsPage({ mods, onOpen, notify, gameReady }) {
   );
 }
 
-function ModCard({ mod, onClick, index }) {
+function ModCard({ mod, onClick, index, missing }) {
   const t = useT();
   const cover = coverUrl(mod);
   return (
@@ -111,6 +149,18 @@ function ModCard({ mod, onClick, index }) {
         {cover ? <img src={cover} alt="" loading="lazy" /> : <PuzzleIcon className="card-placeholder" width={54} height={54} />}
         {!mod.enabled && <span className="tag off">{t('mods.off')}</span>}
         {mod.nexus?.category && <span className="tag cat">{mod.nexus.category}</span>}
+        <span className="card-badges">
+          {mod.updateInfo?.available && (
+            <span className="badge-pill upd" title={t('upd.available', { from: mod.installedVersion || '?', to: mod.updateInfo.latestVersion })}>
+              ⬆
+            </span>
+          )}
+          {missing && (
+            <span className="badge-pill warn" title={t('req.cardHint')}>
+              !
+            </span>
+          )}
+        </span>
       </div>
       <div className="card-name">
         <span className="card-title">{mod.nexus?.name || mod.name}</span>

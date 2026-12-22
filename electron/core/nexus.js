@@ -5,6 +5,32 @@ const path = require('path');
 const F = require('./fsutil');
 
 const API = 'https://api.nexusmods.com/v1';
+const GRAPHQL = 'https://api.nexusmods.com/v2/graphql';
+const MAX_GALLERY = 12;
+
+const MODS_QUERY = `query ModHubMods($ids: [CompositeDomainWithIdInput!]!) {
+  legacyModsByDomain(ids: $ids, count: 100) {
+    nodes {
+      modId
+      name
+      version
+      updatedAt
+      modRequirements {
+        nexusRequirements { nodes { modId modName url externalRequirement notes } }
+        dlcRequirements { gameExpansion { name } notes }
+      }
+    }
+  }
+}`;
+
+/** URLs de imagens embutidas na descrição (BBCode ou HTML). */
+function descriptionImages(description) {
+  const urls = [];
+  const text = String(description || '');
+  for (const m of text.matchAll(/\[img[^\]]*\]\s*(https?:\/\/[^\s\[]+?)\s*\[\/img\]/gi)) urls.push(m[1]);
+  for (const m of text.matchAll(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/gi)) urls.push(m[1]);
+  return [...new Set(urls.map((u) => u.replace(/&amp;/g, '&')))];
+}
 const GAME = 'cyberpunk2077';
 const APP_NAME = 'Cyberpunk2077ModHub';
 const APP_VERSION = '0.1.0';
@@ -59,6 +85,70 @@ class NexusClient {
     return cats;
   }
 
+  /** Consulta vários mods de uma vez na API GraphQL (versão, data e requisitos). */
+  async graphqlMods(modIds) {
+    const key = this.getApiKey();
+    if (!key) throw new Error('Chave da API do Nexus não configurada.');
+    const out = new Map();
+    for (let i = 0; i < modIds.length; i += 50) {
+      const ids = modIds.slice(i, i + 50).map((modId) => ({ gameDomain: GAME, modId: Number(modId) }));
+      const res = await fetch(GRAPHQL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: key, 'Application-Name': APP_NAME, 'Application-Version': APP_VERSION },
+        body: JSON.stringify({ query: MODS_QUERY, variables: { ids } }),
+      });
+      if (!res.ok) throw new Error(`Nexus respondeu ${res.status}.`);
+      const json = await res.json();
+      if (json.errors?.length && !json.data) throw new Error(json.errors[0].message);
+      for (const n of json.data?.legacyModsByDomain?.nodes || []) out.set(Number(n.modId), n);
+    }
+    return out;
+  }
+
+  static requirementsFrom(node) {
+    const reqs = (node?.modRequirements?.nexusRequirements?.nodes || []).map((r) => ({
+      modId: Number(r.modId),
+      modName: r.modName,
+      url: r.url,
+      external: !!r.externalRequirement,
+      notes: r.notes || '',
+    }));
+    const dlc = (node?.modRequirements?.dlcRequirements || []).map((d) => d.gameExpansion?.name).filter(Boolean);
+    return { requirements: reqs, dlc };
+  }
+
+  /**
+   * Verifica atualizações de vários mods.
+   * Devolve Map<modId, { latestVersion, updatedAt, requirements, dlc }>.
+   */
+  async checkUpdates(modIds) {
+    let nodes;
+    try {
+      nodes = await this.graphqlMods(modIds);
+    } catch (err) {
+      // Plano B: API antiga, um por um (só para poucos mods, por causa do limite).
+      if (modIds.length > 40) throw err;
+      nodes = new Map();
+      for (const id of modIds) {
+        const m = await this.getMod(id).catch(() => null);
+        if (m) nodes.set(Number(id), { modId: id, version: m.version, updatedAt: m.updated_time, modRequirements: null });
+      }
+    }
+    const out = new Map();
+    for (const [id, n] of nodes) {
+      out.set(id, { latestVersion: n.version || null, updatedAt: n.updatedAt || null, ...(n.modRequirements ? NexusClient.requirementsFrom(n) : {}) });
+    }
+    return out;
+  }
+
+  async downloadTo(url, file) {
+    const res = await fetch(url);
+    if (!res.ok) return false;
+    await F.ensureDir(path.dirname(file));
+    await fsp.writeFile(file, Buffer.from(await res.arrayBuffer()));
+    return true;
+  }
+
   async getMod(modId) {
     return this.request(`${API}/games/${GAME}/mods/${modId}.json`);
   }
@@ -95,9 +185,37 @@ class NexusClient {
       }
     }
 
+    // Galeria: a API não tem a galeria do Nexus; usamos as imagens da descrição.
+    const gallery = [];
+    const galleryDir = path.join(this.dataDir, 'mods', localId, 'gallery');
+    await fsp.rm(galleryDir, { recursive: true, force: true }).catch(() => {});
+    let n = 0;
+    for (const url of descriptionImages(mod.description)) {
+      if (gallery.length >= MAX_GALLERY) break;
+      const ext = (path.extname(new URL(url).pathname) || '.jpg').toLowerCase().slice(0, 6);
+      const name = `${String(++n).padStart(2, '0')}${/^\.(jpe?g|png|webp|gif)$/.test(ext) ? ext : '.jpg'}`;
+      try {
+        if (await this.downloadTo(url, path.join(galleryDir, name))) gallery.push(`gallery/${name}`);
+      } catch {
+        /* imagem fora do ar: ignora */
+      }
+    }
+
+    // Requisitos pela API nova (se falhar, segue sem eles).
+    let reqs = { requirements: [], dlc: [] };
+    try {
+      const nodes = await this.graphqlMods([mod.mod_id]);
+      reqs = NexusClient.requirementsFrom(nodes.get(Number(mod.mod_id)));
+    } catch {
+      /* sem requisitos do Nexus */
+    }
+
     return {
       modId: mod.mod_id,
       status: 'ok',
+      gallery,
+      requirements: reqs.requirements,
+      dlc: reqs.dlc,
       name: mod.name,
       summary: mod.summary || '',
       description: mod.description || '',
@@ -121,4 +239,4 @@ function parseNexusUrl(input) {
   return m ? Number(m[1]) : null;
 }
 
-module.exports = { NexusClient, parseNexusUrl };
+module.exports = { NexusClient, parseNexusUrl, descriptionImages };
