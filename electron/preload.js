@@ -44,7 +44,14 @@ contextBridge.exposeInMainWorld('modhub', {
     pickFolder: () => call('install:pickFolder'),
     confirm: (id) => call('install:confirm', id),
     cancel: (id) => call('install:cancel', id),
+    retry: (id) => call('install:retry', id),
     pathForFile: (file) => webUtils.getPathForFile(file),
+  },
+  nxm: {
+    status: () => call('nxm:status'),
+    set: (on) => call('nxm:set', on),
+    pending: () => call('nxm:pending'),
+    onReceived: (fn) => on('nxm:received', fn),
   },
   activity: {
     list: () => call('activity:list'),

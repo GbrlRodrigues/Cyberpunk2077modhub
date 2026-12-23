@@ -1,5 +1,6 @@
 // Processo principal do Electron: janela, configurações, fila de instalação
 // e ponte entre a interface (React) e o núcleo.
+if (require('electron').app.isPackaged) delete process.env.MODHUB_TEST_API;
 const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -22,6 +23,7 @@ const Benchmark = require('./core/benchmark');
 const { Live } = require('./core/live');
 const A = require('./core/archive');
 const { TexMaker } = require('./core/texmaker');
+const Nxm = require('./core/nxm');
 
 const DEV = process.env.MODHUB_DEV === '1';
 const MIME = {
@@ -37,7 +39,10 @@ app.setAppUserModelId('com.gbrlrodrigues.cp2077modhub');
 
 // Um ModHub por vez: abrir de novo só traz de volta o que já está rodando.
 if (!app.requestSingleInstanceLock()) app.exit(0);
-app.on('second-instance', () => showWindow());
+app.on('second-instance', (_e, argv) => {
+  showWindow();
+  argv.filter(Nxm.isNxm).forEach(receiveNxm);
+});
 
 // ---------- configurações ----------
 
@@ -208,7 +213,7 @@ const activityFile = () => path.join(dataDir(), 'activity.json');
 
 async function saveActivity() {
   const done = activity.filter((a) => ['concluido', 'erro', 'cancelado'].includes(a.status)).slice(0, 100);
-  await F.writeJson(activityFile(), done.map(({ plan, ...rest }) => rest));
+  await F.writeJson(activityFile(), done.map(({ plan, canRetry, ...rest }) => rest));
 }
 function updateActivity(id, patch) {
   const item = activity.find((a) => a.id === id);
@@ -218,6 +223,12 @@ function updateActivity(id, patch) {
   if (['concluido', 'erro', 'cancelado'].includes(item.status)) saveActivity().catch(() => {});
 }
 
+/** Opcionais e extras da mesma página ficam com o nome do arquivo junto, para não parecerem repetidos. */
+function nameWithFile(info, mod) {
+  const f = mod?.nexusFile;
+  return f?.name && f.category !== 'MAIN' && Number(info.modId) === Number(mod.nexus?.modId) ? { ...info, name: `${info.name}: ${f.name}` } : info;
+}
+
 /** Tenta vincular ao Nexus automaticamente (pelo nome do arquivo ou MD5). */
 async function autoLinkNexus(mod) {
   if (!settings.apiKey || (mod.nexus?.status === 'ok' && !mod.nexus?.needsRefresh)) return;
@@ -225,34 +236,44 @@ async function autoLinkNexus(mod) {
     let modId = mod.nexus?.modId || null;
     if (!modId && mod.md5) modId = await nexus.findByMd5(mod.md5);
     if (!modId) return;
-    const info = await nexus.fetchAndCache(modId, mod.id);
-    // Acabou de instalar: a versão do Nexus é a instalada.
-    await manager.updateMod(mod.id, { nexus: info, installedVersion: info.version, updateInfo: null });
+    const info = nameWithFile(await nexus.fetchAndCache(modId, mod.id), mod);
+    // Acabou de instalar: a versão do Nexus é a instalada (a não ser que tenha escolhido um arquivo antigo).
+    const old = mod.nexusFile && !['MAIN', 'UPDATE', 'OPTIONAL', 'MISCELLANEOUS'].includes(mod.nexusFile.category);
+    await manager.updateMod(mod.id, { nexus: info, installedVersion: (old && mod.nexusFile.version) || info.version, updateInfo: null });
   } catch (err) {
     if (mod.nexus) await manager.updateMod(mod.id, { nexus: { ...mod.nexus, status: 'falhou', error: err.message } });
   }
   notifyMods();
 }
 
-async function startInstall(source) {
-  const id = crypto.randomUUID();
+function newActivity(fields) {
   const item = {
-    id,
-    name: path.basename(source),
-    source,
-    status: 'na-fila',
+    id: crypto.randomUUID(),
     percent: 0,
     message: '',
     startedAt: new Date().toISOString(),
+    ...fields,
   };
   activity.unshift(item);
   send('activity:update', item);
+  return item;
+}
 
-  manager
+async function startInstall(source) {
+  const { id } = newActivity({ name: path.basename(source), source, status: 'na-fila' });
+  installFrom(id, source).catch(() => {});
+  return id;
+}
+
+/** Extrai, confere conflitos e instala. Erros ficam registrados na atividade. */
+function installFrom(id, source, nexus = null) {
+  const item = activity.find((a) => a.id === id);
+  return manager
     .run(async () => {
       updateActivity(id, { status: 'extraindo' });
       const plan = await manager.prepareInstall(source, (p) =>
         updateActivity(id, { status: p.stage, percent: p.percent ?? item.percent }),
+        nexus,
       );
       updateActivity(id, { name: plan.name, plan });
       if (plan.conflicts.length) {
@@ -262,8 +283,77 @@ async function startInstall(source) {
       await commit(id, plan.planId);
     })
     .catch((err) => updateActivity(id, { status: 'erro', message: err.message, finishedAt: new Date().toISOString() }));
-  return id;
 }
+
+// ---------- downloads do Nexus (links nxm://) ----------
+
+const downloads = new Map(); // atividade → { link, abort }
+const downloadSlot = Nxm.limiter(3);
+let pendingNxm = false; // a janela ainda não mostrou a página de downloads
+
+function receiveNxm(url) {
+  let link;
+  try {
+    link = Nxm.parseNxm(url);
+  } catch (err) {
+    newActivity({ name: 'Nexus Mods', status: 'erro', message: err.message, finishedAt: new Date().toISOString() });
+  }
+  if (link) {
+    const busy = [...downloads.values()].some((d) => d.abort && d.link.modId === link.modId && d.link.fileId === link.fileId);
+    if (!busy) downloadNexus(newActivity({ name: `Nexus Mods #${link.modId}`, status: 'na-fila' }).id, link);
+  }
+  pendingNxm = true;
+  send('nxm:received');
+}
+
+async function downloadNexus(id, link) {
+  const abort = new AbortController();
+  const job = { link, abort };
+  downloads.set(id, job);
+  const dir = path.join(dataDir(), 'downloads', id);
+  try {
+    await downloadSlot(async () => {
+      if (abort.signal.aborted) return;
+      if (!settings.gameDir) throw new Error('Pasta do jogo não configurada. Abra as Configurações.');
+      updateActivity(id, { status: 'baixando', percent: 0 });
+      const list = await nexus.getFiles(link.modId);
+      const file = list?.files?.find((f) => Number(f.file_id) === link.fileId);
+      if (!file) throw new Error('Esse arquivo não está mais disponível no Nexus.');
+      updateActivity(id, { name: file.name || file.file_name });
+      const dest = path.join(dir, Nxm.safeName(file.file_name));
+      await Nxm.download({
+        url: await nexus.downloadUrl(link),
+        dest,
+        fetch: (u, o) => net.fetch(u, o),
+        signal: abort.signal,
+        onProgress: ({ received, total }) => updateActivity(id, { received, total, percent: total ? Math.floor((received / total) * 100) : 0 }),
+      });
+      job.abort = null; // daqui em diante é instalação
+      updateActivity(id, { status: 'na-fila', percent: 0 });
+      await installFrom(id, dest, {
+        modId: link.modId,
+        file: { id: link.fileId, name: file.name, category: file.category_name, version: file.version || null },
+        pick: (installed) => Nxm.findReplaced(list, link.fileId, installed),
+      });
+    });
+    if (abort.signal.aborted) throw new Error('cancelado');
+  } catch (err) {
+    const cancelled = abort.signal.aborted;
+    updateActivity(id, { status: cancelled ? 'cancelado' : 'erro', message: cancelled ? '' : err.message, finishedAt: new Date().toISOString() });
+  } finally {
+    job.abort = null;
+    await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+    const failed = activity.find((a) => a.id === id)?.status === 'erro';
+    if (failed) updateActivity(id, { canRetry: true });
+    else downloads.delete(id);
+  }
+}
+
+const nxmArgs = () => (app.isPackaged ? [] : [process.execPath, [app.getAppPath()]]);
+const nxmStatus = () => ({
+  on: app.isDefaultProtocolClient('nxm', ...nxmArgs()),
+  other: app.getApplicationNameForProtocol('nxm://') || null,
+});
 
 async function commit(activityId, planId) {
   await autoBackup();
@@ -623,8 +713,8 @@ function registerIpc() {
   handle('mod:linkNexus', async (id, input) => {
     const modId = parseNexusUrl(input);
     if (!modId) throw new Error('Link inválido. Cole o endereço da página do mod no Nexus.');
-    const info = await nexus.fetchAndCache(modId, id);
     const cur = await manager.getMod(id);
+    const info = nameWithFile(await nexus.fetchAndCache(modId, id), cur);
     const sameMod = Number(cur?.nexus?.modId) === Number(modId);
     const m = await manager.updateMod(id, {
       nexus: info,
@@ -637,7 +727,7 @@ function registerIpc() {
   handle('mod:refreshNexus', async (id) => {
     const mod = await manager.getMod(id);
     if (!mod?.nexus?.modId) throw new Error('Este mod não está vinculado ao Nexus.');
-    const info = await nexus.fetchAndCache(mod.nexus.modId, id);
+    const info = nameWithFile(await nexus.fetchAndCache(mod.nexus.modId, id), mod);
     const m = await manager.updateMod(id, { nexus: info, installedVersion: mod.installedVersion || info.version });
     notifyMods();
     return m;
@@ -671,9 +761,36 @@ function registerIpc() {
   });
   handle('install:cancel', async (activityId) => {
     const item = activity.find((a) => a.id === activityId);
+    const job = downloads.get(activityId);
+    if (job?.abort) {
+      job.abort.abort();
+      updateActivity(activityId, { status: 'cancelado', message: '', finishedAt: new Date().toISOString() });
+      return true;
+    }
     if (item?.plan) await manager.cancelInstall(item.plan.planId);
     updateActivity(activityId, { status: 'cancelado', plan: undefined, finishedAt: new Date().toISOString() });
     return true;
+  });
+
+  handle('install:retry', async (activityId) => {
+    const job = downloads.get(activityId);
+    if (!job || job.abort) throw new Error('Esse download não dá para repetir. Clique em baixar no site de novo.');
+    updateActivity(activityId, { status: 'na-fila', percent: 0, message: '', canRetry: false, received: 0, total: 0, finishedAt: null });
+    downloadNexus(activityId, job.link);
+    return true;
+  });
+  handle('nxm:status', async () => nxmStatus());
+  handle('nxm:set', async (on) => {
+    if (on) app.setAsDefaultProtocolClient('nxm', ...nxmArgs());
+    else app.removeAsDefaultProtocolClient('nxm', ...nxmArgs());
+    const st = nxmStatus();
+    if (on && !st.on) throw new Error('O Windows não deixou o ModHub receber os links do Nexus.');
+    return st;
+  });
+  handle('nxm:pending', async () => {
+    const p = pendingNxm;
+    pendingNxm = false;
+    return p;
   });
 
   handle('activity:list', async () => activity);
@@ -775,8 +892,10 @@ app.whenReady().then(async () => {
     });
   });
 
+  await fs.promises.rm(path.join(dataDir(), 'downloads'), { recursive: true, force: true }).catch(() => {}); // sobras de um download interrompido
   registerIpc();
   createWindow();
+  process.argv.filter(Nxm.isNxm).forEach(receiveNxm);
   setupUpdater();
   win.webContents.once('did-finish-load', () => startupChecks().catch(() => {}));
 });

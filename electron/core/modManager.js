@@ -225,7 +225,7 @@ class ModManager {
    * Etapa 1: extrai e analisa. Não mexe no jogo.
    * Devolve um plano com conflitos para a interface confirmar.
    */
-  async prepareInstall(source, onProgress = () => {}) {
+  async prepareInstall(source, onProgress = () => {}, nexus = null) {
     await this.load();
     this.game();
     const stat = await fsp.stat(source);
@@ -255,11 +255,17 @@ class ModManager {
     }
 
     // Versão nova de um mod que já existe? (mesmo ID do Nexus, ou mesmo nome)
-    const existing = Object.values(this.state.mods).find(
-      (m) =>
-        (parsed.nexusId && Number(m.nexus?.modId) === Number(parsed.nexusId)) ||
-        (!isDir && m.source === 'arquivo' && m.name.toLowerCase() === name.toLowerCase()),
-    );
+    // Vindo do Nexus, `nexus.pick` decide entre os arquivos da mesma página.
+    const sameName = (m) => !isDir && m.source === 'arquivo' && m.name.toLowerCase() === name.toLowerCase();
+    const all = Object.values(this.state.mods);
+    let existing;
+    if (nexus) {
+      const same = all.filter((m) => Number(m.nexus?.modId) === Number(nexus.modId));
+      const picked = nexus.pick(same.map((m) => ({ id: m.id, fileId: m.nexusFile?.id, sourceFile: m.sourceFile })));
+      existing = same.find((m) => m.id === picked) || all.find((m) => !m.nexus?.modId && sameName(m));
+    } else {
+      existing = all.find((m) => (parsed.nexusId && Number(m.nexus?.modId) === Number(parsed.nexusId)) || sameName(m));
+    }
     const replaces = existing ? { id: existing.id, name: existing.nexus?.name || existing.name } : null;
 
     // Arquivos idênticos que já estão no jogo (instalados à mão ou importados)
@@ -285,7 +291,8 @@ class ModManager {
       name,
       source,
       sourceType: isDir ? 'pasta' : 'arquivo',
-      nexusIdFromName: isDir ? null : parsed.nexusId,
+      nexusIdFromName: nexus ? nexus.modId : isDir ? null : parsed.nexusId,
+      nexusFile: nexus?.file || null,
       md5,
       tmp,
       mappings: layout.mappings,
@@ -367,6 +374,7 @@ class ModManager {
       kinds: L.kindsOf(plan.mappings.map((m) => m.rel)),
       size: plan.size,
       nexus: plan.nexusIdFromName ? { modId: plan.nexusIdFromName, status: 'pendente' } : null,
+      nexusFile: plan.nexusFile,
       commands: [],
       notes: '',
     };

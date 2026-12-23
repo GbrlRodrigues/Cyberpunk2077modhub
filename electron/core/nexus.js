@@ -4,8 +4,8 @@ const fsp = require('fs').promises;
 const path = require('path');
 const F = require('./fsutil');
 
-const API = 'https://api.nexusmods.com/v1';
-const GRAPHQL = 'https://api.nexusmods.com/v2/graphql';
+const API = process.env.MODHUB_TEST_API || 'https://api.nexusmods.com/v1'; // a variável só existe nos testes (ver main.js)
+const GRAPHQL = process.env.MODHUB_TEST_API ? `${API}/graphql` : 'https://api.nexusmods.com/v2/graphql';
 const MAX_GALLERY = 12;
 
 const MODS_QUERY = `query ModHubMods($ids: [CompositeDomainWithIdInput!]!) {
@@ -33,7 +33,7 @@ function descriptionImages(description) {
 }
 const GAME = 'cyberpunk2077';
 const APP_NAME = 'Cyberpunk2077ModHub';
-const APP_VERSION = '0.1.0';
+const APP_VERSION = require('../../package.json').version;
 
 class NexusClient {
   constructor({ dataDir, getApiKey }) {
@@ -151,6 +151,27 @@ class NexusClient {
 
   async getMod(modId) {
     return this.request(`${API}/games/${GAME}/mods/${modId}.json`);
+  }
+
+  /** Todos os arquivos da página do mod: { files, file_updates }. */
+  async getFiles(modId) {
+    return this.request(`${API}/games/${GAME}/mods/${modId}/files.json`);
+  }
+
+  /** Endereço do arquivo. Conta grátis precisa da chave que vem no link nxm://. */
+  async downloadUrl({ modId, fileId, key, expires }) {
+    if (expires && expires * 1000 < Date.now()) throw new Error('O link do Nexus venceu. Clique em baixar no site de novo.');
+    const query = key && expires ? `?key=${encodeURIComponent(key)}&expires=${expires}` : '';
+    let list;
+    try {
+      list = await this.request(`${API}/games/${GAME}/mods/${modId}/files/${fileId}/download_link.json${query}`);
+    } catch (err) {
+      if (!/respondeu (400|403|410)/.test(err.message)) throw err;
+      throw new Error('O Nexus recusou o download. O link pode ter vencido, ou o site está com outra conta. Clique em baixar no site de novo.');
+    }
+    const uri = Array.isArray(list) && list[0]?.URI;
+    if (!uri) throw new Error('Esse arquivo não está mais disponível no Nexus.');
+    return uri;
   }
 
   /** Descobre o mod a partir do MD5 do arquivo baixado. */

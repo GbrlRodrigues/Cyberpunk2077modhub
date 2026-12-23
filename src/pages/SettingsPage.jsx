@@ -300,10 +300,40 @@ export default function SettingsPage({ settings, setSettings, notify }) {
             </button>
           </div>
         </Field>
+        <NxmField notify={notify} />
       </section>
 
       <AppUpdate version={version} />
     </div>
+  );
+}
+
+/** Quem recebe o botão "Mod Manager Download" do site: só um programa por vez. */
+function NxmField({ notify }) {
+  const t = useT();
+  const [st, setSt] = useState(null);
+  useEffect(() => {
+    const load = () => api.nxm.status().then(setSt).catch(() => {});
+    load();
+    window.addEventListener('focus', load); // outro programa pode ter assumido
+    return () => window.removeEventListener('focus', load);
+  }, []);
+  if (!st) return null;
+  return (
+    <Field label={t('nxm.set')} hint={`${t('nxm.setHint')}${!st.on && st.other ? ` ${t('nxm.now', { app: st.other })}` : ''}`}>
+      <button
+        className={`switch ${st.on ? 'on' : ''}`}
+        onClick={() =>
+          api.nxm
+            .set(!st.on)
+            .then(setSt)
+            .catch((e) => notify(t.server(e.message), 'error'))
+        }
+      >
+        <span className="knob" />
+        {st.on ? t('set.yes') : t('set.no')}
+      </button>
+    </Field>
   );
 }
 

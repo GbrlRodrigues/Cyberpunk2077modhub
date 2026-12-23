@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { api, formatSize, timeAgo } from '../api.js';
 import { useT } from '../i18n.js';
 import { ConflictList } from '../components/ModDetail.jsx';
@@ -5,7 +6,7 @@ import { DownloadIcon } from '../components/Icons.jsx';
 
 const FINISHED = ['concluido', 'erro', 'cancelado'];
 
-export default function DownloadsPage({ activity, setActivity, notify, onOpenMod, gameReady }) {
+export default function DownloadsPage({ activity, setActivity, notify, onOpenMod, gameReady, hasApiKey, setPage }) {
   const t = useT();
   const active = activity.filter((a) => !FINISHED.includes(a.status));
   const done = activity.filter((a) => FINISHED.includes(a.status));
@@ -31,6 +32,8 @@ export default function DownloadsPage({ activity, setActivity, notify, onOpenMod
         </button>
       </div>
 
+      <NxmTip notify={notify} hasApiKey={hasApiKey} setPage={setPage} />
+
       {activity.length === 0 && (
         <div className="empty">
           <DownloadIcon width={64} height={64} />
@@ -44,9 +47,19 @@ export default function DownloadsPage({ activity, setActivity, notify, onOpenMod
         <div key={a.id} className={`activity ${a.status}`}>
           <div className="activity-head">
             <strong>{a.name}</strong>
+            {a.status === 'baixando' && a.total > 0 && (
+              <span className="muted small">
+                {formatSize(a.received, t.locale)} / {formatSize(a.total, t.locale)}
+              </span>
+            )}
             <span className="status">{t(`status.${a.status}`)}</span>
+            {(a.status === 'baixando' || (a.status === 'na-fila' && !a.source && !a.received)) && (
+              <button className="ghost-btn small" onClick={() => run(() => api.install.cancel(a.id))}>
+                {t('cancel')}
+              </button>
+            )}
           </div>
-          {['extraindo', 'analisando', 'instalando', 'na-fila'].includes(a.status) && (
+          {['baixando', 'extraindo', 'analisando', 'instalando', 'na-fila'].includes(a.status) && (
             <div className="progress">
               <div className={`progress-fill ${a.percent ? '' : 'indeterminate'}`} style={{ width: a.percent ? `${a.percent}%` : undefined }} />
             </div>
@@ -80,11 +93,54 @@ export default function DownloadsPage({ activity, setActivity, notify, onOpenMod
               <strong>{a.name}</strong>
             )}
             <span className="status">{t(`status.${a.status}`)}</span>
+            {a.canRetry && (
+              <button className="ghost-btn small" onClick={() => run(() => api.install.retry(a.id))}>
+                {t('dl.retry')}
+              </button>
+            )}
             <span className="muted small">{timeAgo(a.finishedAt || a.startedAt, t.lang)}</span>
           </div>
           {a.message && <div className="activity-msg">{t.server(a.message)}</div>}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Convite para receber os downloads do site, só enquanto está desligado. */
+function NxmTip({ notify, hasApiKey, setPage }) {
+  const t = useT();
+  const [st, setSt] = useState(null);
+  useEffect(() => {
+    api.nxm.status().then(setSt).catch(() => {});
+  }, []);
+  if (!st || (st.on && hasApiKey)) return null;
+  if (!hasApiKey)
+    return (
+      <div className="tip nxm-tip">
+        <span>{t('nxm.needKey')}</span>
+        <button className="ghost-btn small" onClick={() => setPage('settings')}>
+          {t('nav.settings')}
+        </button>
+      </div>
+    );
+  return (
+    <div className="tip nxm-tip">
+      <span>
+        {t('nxm.tip')}
+        {st.other && ` ${t('nxm.now', { app: st.other })}`}
+      </span>
+      <button
+        className="pill-btn small"
+        onClick={() =>
+          api.nxm
+            .set(true)
+            .then((s) => (setSt(s), notify(t('nxm.enabled'))))
+            .catch((e) => notify(t.server(e.message), 'error'))
+        }
+      >
+        {t('nxm.enable')}
+      </button>
     </div>
   );
 }

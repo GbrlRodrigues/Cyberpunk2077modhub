@@ -116,6 +116,9 @@ export default function App() {
     });
     const offUpd = api.app?.onUpdateReady?.((info) => setUpdate(info));
     const takeSummary = () => api.sessions.pending().then((s) => s && setSummary(s)).catch(() => {});
+    const takeNxm = () => api.nxm.pending().then((p) => p && (setOpenId(null), setPage('downloads'))).catch(() => {});
+    const offNxm = api.nxm.onReceived(takeNxm);
+    takeNxm();
     const offSes = api.sessions.onNew(takeSummary);
     takeSummary(); // o app pode ter acabado de voltar depois do jogo
     const offSet = api.notices?.onSettings?.((s) => setSettings(s));
@@ -129,6 +132,7 @@ export default function App() {
       offAct();
       offUpd?.();
       offSes();
+      offNxm();
       offSet?.();
       offNotice?.();
     };
@@ -224,6 +228,8 @@ export default function App() {
               activity={activity}
               setActivity={setActivity}
               notify={notify}
+              hasApiKey={!!settings.apiKey}
+              setPage={setPage}
               gameReady={gameReady}
               onOpenMod={(id) => {
                 setPage('mods');

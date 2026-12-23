@@ -4,7 +4,7 @@ Gerenciador de mods para Cyberpunk 2077, no estilo do Content Manager do Assetto
 Instala mods a partir de `.zip`, `.7z`, `.rar` ou pasta, liga e desliga sem apagar,
 desinstala sem deixar lixo e mostra tudo num grid com capa e categoria do Nexus Mods.
 
-> **Status:** v0.6. Veja o [roteiro](#roteiro) para o que vem a seguir.
+> **Status:** v0.7. Veja o [roteiro](#roteiro) para o que vem a seguir.
 
 ## Instalação
 
@@ -164,6 +164,11 @@ do Nexus (`Nome-12345-1-0-1700000000.zip`) ou pelo MD5, e guarda capa, categoria
 versão e resumo. Cada mod é consultado **uma vez**; depois fica tudo salvo localmente.
 Mods sem vínculo podem ser ligados colando o link da página.
 
+**Botão "Mod Manager Download":** com a opção ligada (Configurações → Nexus Mods), o ModHub recebe
+os links `nxm://` do site, baixa e instala. Um arquivo novo atualiza o antigo; opcionais e variantes
+da mesma página convivem. O arquivo baixado é apagado depois de instalar. Em conta grátis, a
+contagem do "Slow download" continua no site.
+
 ### Onde ficam os dados
 - Configurações e chave da API: `%APPDATA%\cyberpunk2077-modhub\settings.json`
 - Lista de mods e imagens: `%APPDATA%\cyberpunk2077-modhub\data\`
@@ -181,6 +186,7 @@ electron/
     layout.js        estrutura de pastas do jogo e reconhecimento de mods
     archive.js       extração (.zip/.7z/.rar), MD5, nome de arquivo do Nexus
     nexus.js         API do Nexus com cache local
+    nxm.js           links nxm:// e download de arquivos
     live.js          mod menu e sessões (conversa com o Companion)
     graphics.js      edição do UserSettings.json do jogo
     texmaker.js      criador de mods de textura (WolvenKit)
@@ -207,5 +213,7 @@ tests/               testes do núcleo com uma pasta de jogo falsa
 - [x] Página inicial com imagem e logo trocáveis
 - [x] Temas, fonte e idioma (PT-BR / EN)
 - [x] Instalador `.exe` com atualização automática
+- [x] Baixar e instalar pelo botão "Mod Manager Download" do Nexus
+- [ ] Coleções do Nexus
 - [ ] Anúncios em vídeo e animados no criador de texturas
 - [ ] Atalhos do CET lidos do próprio jogo
