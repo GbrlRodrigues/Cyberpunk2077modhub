@@ -206,6 +206,7 @@ export default function App() {
           {page === 'downloads' && (
             <DownloadsPage
               activity={activity}
+              setActivity={setActivity}
               notify={notify}
               gameReady={gameReady}
               onOpenMod={(id) => {

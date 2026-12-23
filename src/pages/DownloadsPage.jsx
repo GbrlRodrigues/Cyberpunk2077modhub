@@ -5,7 +5,7 @@ import { DownloadIcon } from '../components/Icons.jsx';
 
 const FINISHED = ['concluido', 'erro', 'cancelado'];
 
-export default function DownloadsPage({ activity, notify, onOpenMod, gameReady }) {
+export default function DownloadsPage({ activity, setActivity, notify, onOpenMod, gameReady }) {
   const t = useT();
   const active = activity.filter((a) => !FINISHED.includes(a.status));
   const done = activity.filter((a) => FINISHED.includes(a.status));
@@ -23,7 +23,7 @@ export default function DownloadsPage({ activity, notify, onOpenMod, gameReady }
       <div className="toolbar">
         <h2 className="page-title">{t('dl.title')}</h2>
         <div className="toolbar-spacer" />
-        <button className="ghost-btn" disabled={!done.length} onClick={() => run(() => api.activity.clear())}>
+        <button className="ghost-btn" disabled={!done.length} onClick={() => run(async () => setActivity([...(await api.activity.clear())]))}>
           {t('dl.clear')}
         </button>
         <button className="pill-btn small" disabled={!gameReady} onClick={() => run(() => api.install.pick())}>
