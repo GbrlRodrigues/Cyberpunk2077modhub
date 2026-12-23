@@ -625,7 +625,7 @@ async function startupChecks() {
   if (!settings.gameDir) return;
   // Patch do jogo
   if (settings.exePath && fs.existsSync(settings.exePath)) {
-    const cur = await GameVersion.readGameVersion(settings.exePath);
+    const cur = await GameVersion.readGameVersion(settings.exePath, settings.gameVersion);
     if (cur && GameVersion.changed(settings.gameVersion, cur)) {
       settings.patchNotice = { from: settings.gameVersion?.version || null, to: cur.version || null, date: new Date().toISOString() };
     }
