@@ -69,6 +69,27 @@ contextBridge.exposeInMainWorld('modhub', {
     backup: () => call('saves:backup'),
     open: (which) => call('saves:open', which),
     pickDir: (which) => call('saves:pickDir', which),
+    list: () => call('saves:list'),
+    show: (folder) => call('saves:show', folder),
+  },
+  graphics: {
+    get: () => call('graphics:get'),
+    apply: (changes) => call('graphics:apply', changes),
+    undo: () => call('graphics:undo'),
+    savePreset: (name, values) => call('graphics:savePreset', name, values),
+    deletePreset: (name) => call('graphics:deletePreset', name),
+  },
+  bench: {
+    list: () => call('bench:list'),
+    open: (id) => call('bench:open', id),
+  },
+  live: {
+    state: () => call('live:state'),
+    send: (action, args) => call('live:send', action, args),
+  },
+  sessions: {
+    list: () => call('sessions:list'),
+    onNew: (fn) => on('session:new', fn),
   },
   diag: {
     run: () => call('diag:run'),

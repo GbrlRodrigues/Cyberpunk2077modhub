@@ -66,3 +66,25 @@ export const ToolsIcon = (p) => (
     <path d="M13 11 4.5 19.5a1.8 1.8 0 0 1-2.5-2.5L10.5 8.5" />
   </svg>
 );
+
+export const SaveIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="M4 4h12l4 4v12H4Z" />
+    <path d="M8 4v5h7V4M8 20v-6h8v6" />
+  </svg>
+);
+
+export const SlidersIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="M4 7h8M18 7h2M4 17h2M12 17h8" />
+    <circle cx="15" cy="7" r="2.6" />
+    <circle cx="9" cy="17" r="2.6" />
+  </svg>
+);
+
+export const GamepadIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="M7.5 7h9a5 5 0 0 1 4.9 4l.6 4.2a2.6 2.6 0 0 1-4.6 2L15.500 15h-7l-1.900 2.200a2.600 2.600 0 0 1-4.600-2L2.600 11a5 5 0 0 1 4.900-4Z" />
+    <path d="M8 9.500v3M6.500 11h3M15.500 11h.01M17.500 11h.01" />
+  </svg>
+);

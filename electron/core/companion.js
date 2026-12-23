@@ -32,11 +32,9 @@ function buildData(mods, labels = {}) {
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const lines = ['-- Gerado pelo Cyberpunk 2077 ModHub. Não edite.', 'return {'];
-  lines.push(
-    `  labels = { search = ${luaStr(labels.search || 'Buscar')}, run = ${luaStr(labels.run || 'Executar')}, empty = ${luaStr(
-      labels.empty || 'Nenhum comando salvo ainda. Adicione na aba Comandos de cada mod no ModHub.',
-    )} },`,
-  );
+  lines.push('  labels = {');
+  for (const [k, v] of Object.entries(labels)) lines.push(`    [${luaStr(k)}] = ${luaStr(v)},`);
+  lines.push('  },');
   lines.push('  mods = {');
   for (const m of list) {
     lines.push(`    { name = ${luaStr(m.name)},`);

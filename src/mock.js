@@ -1,4 +1,6 @@
 // Dados de exemplo para ver a interface no navegador (sem Electron).
+const mockSession = (now) => ({ id: 1, start: new Date(now - 1.1e7).toISOString(), end: new Date(now - 1e6).toISOString(), played: 9600, earned: 48000, spent: 12500, levels: 1, creds: 2, districts: { Watson: 5200, Westbrook: 2900, Pacifica: 1500 } });
+
 export function createMock() {
   const listeners = { mods: new Set(), activity: new Set() };
   const now = Date.now();
@@ -169,7 +171,7 @@ export function createMock() {
       addFonts: () => wait({ ...settings }),
       removeFont: (file) => wait((settings = { ...settings, customFonts: settings.customFonts.filter((f) => f.file !== file) })),
     },
-    app: { version: () => wait('0.4.2'), installUpdate: () => wait(), onUpdateReady: () => () => {}, checkUpdate: () => wait({ state: 'checking' }), updateStatus: () => wait({ state: window.__mockUpd || 'latest', version: '0.4.3', percent: 42, log: 'C:\\Users\\Gabriel\\AppData\\Roaming\\cyberpunk2077-modhub\\updater.log' }), onUpdateStatus: () => () => {} },
+    app: { version: () => wait('0.5.0'), installUpdate: () => wait(), onUpdateReady: () => () => {}, checkUpdate: () => wait({ state: 'checking' }), updateStatus: () => wait({ state: window.__mockUpd || 'latest', version: '0.4.3', percent: 42, log: 'C:\\Users\\Gabriel\\AppData\\Roaming\\cyberpunk2077-modhub\\updater.log' }), onUpdateStatus: () => () => {} },
     commands: {
       parse: () => wait({ hotkeys: [{ keys: 'F6', desc: 'Abrir catálogo' }], console: [{ code: 'Game.AddToInventory("Items.money", 5000)', desc: 'Dinheiro' }], notes: 'Requer CET 1.30' }),
       suggest: () => wait({ hotkeys: [{ keys: 'F5', desc: 'Abrir o menu de aparências' }], console: [] }),
@@ -187,6 +189,67 @@ export function createMock() {
       backup: () => wait({ files: 412, size: 1_380_000_000 }),
       open: () => wait(),
       pickDir: () => wait({ ...settings }),
+      show: () => wait(),
+      list: () =>
+        wait(
+          ['ManualSave-12', 'AutoSave-3', 'QuickSave-1', 'ManualSave-8'].map((folder, i) => ({
+            folder, type: folder.replace(/Save.*/, '').toLowerCase(), name: null, date: new Date(now - i * 7e7).toISOString(), level: 23 - i, streetCred: 31, playTime: 98000 - i * 9000,
+            lifePath: 'Nomad', difficulty: 'Hard', quest: null, gameVersion: '2.31', screenshot: true, mods: i === 3 ? null : ['ArchiveXL', 'Nova LUT', 'Virtual Car Dealer'],
+            missing: i === 1 ? [{ name: 'Virtual Car Dealer', state: 'removido' }] : [], added: i === 1 ? ['Better Netrunning'] : [],
+          })),
+        ),
+    },
+    graphics: (() => {
+      const o = (group, name, type, value, extra = {}) => ({ key: `${group}/${name}`, group, name, type, value, values: [], editable: true, ...extra });
+      const L = (g, n, v, values) => o(g, n, 'list', v, { values });
+      const q = ['Low', 'Medium', 'High', 'Ultra'];
+      const st = {
+        options: [
+          L('/graphics', 'TextureQuality', 'High', q.slice(0, 3)),
+          o('/graphics/raytracing', 'RayTracing', 'bool', true),
+          o('/graphics/raytracing', 'RayTracedReflections', 'bool', true),
+          L('/graphics/raytracing', 'RayTracedLighting', 'Medium', ['Off', 'Medium', 'Ultra', 'Psycho']),
+          L('/graphics/dynamicresolution', 'DLSS', 'Quality', ['Off', 'Auto', 'Quality', 'Balanced', 'Performance']),
+          o('/graphics/basic', 'FieldOfView', 'float', 90, { min: 70, max: 100, step: 5 }),
+          o('/graphics/basic', 'FilmGrain', 'bool', false),
+          L('/graphics/advanced', 'VolumetricFogResolution', 'High', q),
+          L('/graphics/advanced', 'Anisotropy', 16, [1, 4, 8, 16]),
+          o('/video/display', 'Resolution', 'list', '1920x1080', { editable: false }),
+          o('/video/display', 'Gamma', 'float', 1, { min: 0.5, max: 2, step: 0.01 }),
+        ],
+        presets: [{ name: 'Modo foto', savedAt: new Date(now).toISOString(), values: { '/graphics/raytracing/RayTracedLighting': 'Psycho', '/graphics/basic/FieldOfView': 70 } }],
+        undo: true,
+        running: false,
+      };
+      return {
+        get: () => wait({ ...st }),
+        apply: (c) => {
+          st.options = st.options.map((x) => (x.key in c ? { ...x, value: c[x.key] } : x));
+          return wait({ applied: Object.keys(c).length, skipped: [], state: { ...st } });
+        },
+        undo: () => wait({ ...st }),
+        savePreset: (name, values) => ((st.presets = [...st.presets, { name, savedAt: new Date().toISOString(), values }]), wait({ ...st })),
+        deletePreset: (n) => ((st.presets = st.presets.filter((p) => p.name !== n)), wait({ ...st })),
+      };
+    })(),
+    bench: {
+      list: () =>
+        wait([
+          { id: 'b2', avg: 71.2, min: 48, max: 96, width: 1920, height: 1080, gameVersion: '2.31', date: new Date(now).toISOString(), changes: { fps: -6.8, mods: { added: ['HD Reworked Project'], removed: [] }, settings: [{ name: 'RayTracedLighting', from: 'Off', to: 'Medium' }] } },
+          { id: 'b1', avg: 78, min: 52, max: 104, width: 1920, height: 1080, gameVersion: '2.31', date: new Date(now - 86400000).toISOString() },
+        ]),
+      open: () => wait(),
+    },
+    live: {
+      state: () => wait({ overlay: true, running: true, playing: true, codeware: true, hour: 22, minute: 5, district: 'Watson', area: 'Kabuki', level: 23, money: 48210, god: false, speed: 1, weather: '24h_weather_rain', x: 1, y: 2, z: 3, yaw: 0 }),
+      send: () => wait(true),
+    },
+    sessions: {
+      list: () => wait([mockSession(now)]),
+      onNew: (f) => {
+        if (window.__mockSummary) setTimeout(() => f(mockSession(now)), 300);
+        return () => {};
+      },
     },
     diag: {
       run: () =>

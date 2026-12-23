@@ -4,7 +4,7 @@ Gerenciador de mods para Cyberpunk 2077, no estilo do Content Manager do Assetto
 Instala mods a partir de `.zip`, `.7z`, `.rar` ou pasta, liga e desliga sem apagar,
 desinstala sem deixar lixo e mostra tudo num grid com capa e categoria do Nexus Mods.
 
-> **Status:** v0.4. Veja o [roteiro](#roteiro) para o que vem a seguir.
+> **Status:** v0.5. Veja o [roteiro](#roteiro) para o que vem a seguir.
 
 ## Instalação
 
@@ -119,6 +119,23 @@ no menu do CET, os comandos dos mods ligados, com busca e um botão para executa
 - **Requisitos** são deduzidos pelos arquivos (CET, RED4ext, redscript, ArchiveXL, TweakXL,
   REDmod) e pela lista do Nexus. É só aviso: nunca impede o jogo de abrir.
 
+### Saves
+Mostra os saves com miniatura, nível e tempo de jogo, e avisa quando um save usava um mod que
+não está mais ligado. O app anota os mods ligados a cada mudança (`data/mod-history.json`);
+saves de antes da v0.5 aparecem sem essa informação.
+
+### Gráficos e benchmark
+Edita o `UserSettings.json` do jogo com sliders montados a partir do próprio arquivo, com
+presets com nome. Só os valores alterados são trocados, e dá para desfazer a última aplicação.
+O jogo precisa estar fechado. A aba Benchmark lista os resultados do benchmark do jogo e o que
+mudou (mods e gráficos) entre um teste e outro.
+
+### Mod menu e sessões
+O Companion (mod de CET) recebe pedidos do app por arquivo e executa no jogo: hora, clima
+(precisa do Codeware), câmera lenta, dinheiro, vida, munição, nível, veículos, teleporte e
+comandos dos mods. O mesmo menu aparece na janela ModHub do CET. Ao fechar o jogo, o app mostra
+o resumo da sessão.
+
 ### Ferramentas
 - **Backup dos saves:** um backup só, substituído a cada vez, numa pasta normal do Windows
   (`Documentos\Cyberpunk 2077 ModHub\Backup dos saves`, dá para mudar). Automático antes da
@@ -150,6 +167,8 @@ electron/
     layout.js        estrutura de pastas do jogo e reconhecimento de mods
     archive.js       extração (.zip/.7z/.rar), MD5, nome de arquivo do Nexus
     nexus.js         API do Nexus com cache local
+    live.js          mod menu e sessões (conversa com o Companion)
+    graphics.js      edição do UserSettings.json do jogo
     fsutil.js        utilitários de arquivos
 src/                 interface (React)
   themes.js          temas e fontes
@@ -167,7 +186,7 @@ tests/               testes do núcleo com uma pasta de jogo falsa
 - [x] Comandos + overlay no jogo (CET)
 - [x] Galeria (imagens da descrição), requisitos e atualizações de mods
 - [x] Backup dos saves, ajuda em crash, aviso de patch
-- [ ] Saves visual, gráficos com sliders e presets, benchmark, resumo da sessão, mod menu
+- [x] Saves visual, gráficos com sliders e presets, benchmark, resumo da sessão, mod menu
 - [x] Página inicial com imagem e logo trocáveis
 - [x] Temas, fonte e idioma (PT-BR / EN)
 - [x] Instalador `.exe` com atualização automática

@@ -40,3 +40,10 @@ export const coverUrl = (mod) =>
 export const appearanceUrl = (file, version) => (file ? (isMock ? file : `modhub://appearance/${file}?v=${version || 0}`) : null);
 
 export const fontUrl = (file) => (isMock ? window.__mockFontUrls?.[file] || file : `modhub://fonts/${encodeURIComponent(file)}`);
+
+/** Segundos → "2h 40min". */
+export function formatDuration(sec = 0) {
+  const m = Math.round(sec / 60);
+  if (m < 1) return '<1min';
+  return m < 60 ? `${m}min` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}min`;
+}

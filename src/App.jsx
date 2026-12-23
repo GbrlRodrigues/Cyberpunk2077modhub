@@ -9,6 +9,9 @@ import ModsPage from './pages/ModsPage.jsx';
 import DownloadsPage from './pages/DownloadsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import ToolsPage from './pages/ToolsPage.jsx';
+import SavesPage from './pages/SavesPage.jsx';
+import GraphicsPage from './pages/GraphicsPage.jsx';
+import LivePage, { SessionSummary } from './pages/LivePage.jsx';
 import { formatDate } from './api.js';
 
 const FINISHED = ['concluido', 'erro', 'cancelado'];
@@ -31,6 +34,7 @@ export default function App() {
   const [launching, setLaunching] = useState(false);
   const [update, setUpdate] = useState(null);
   const [requirements, setRequirements] = useState({});
+  const [summary, setSummary] = useState(null);
 
   const t = useMemo(() => makeT(settings.language || 'pt-BR'), [settings.language]);
   const openRef = useRef(null);
@@ -108,6 +112,7 @@ export default function App() {
       if (item.status === 'aguardando') notify(tr('app.needsConfirm', { name: item.name }), 'warn');
     });
     const offUpd = api.app?.onUpdateReady?.((info) => setUpdate(info));
+    const offSes = api.sessions.onNew(setSummary);
     const offSet = api.notices?.onSettings?.((s) => setSettings(s));
     const offNotice = api.notices?.on?.((n) => {
       const tr = tRef.current;
@@ -118,6 +123,7 @@ export default function App() {
       offMods();
       offAct();
       offUpd?.();
+      offSes();
       offSet?.();
       offNotice?.();
     };
@@ -191,6 +197,9 @@ export default function App() {
           {page === 'mods' && (
             <ModsPage mods={mods} onOpen={setOpenId} notify={notify} gameReady={gameReady} requirements={requirements} hasApiKey={!!settings.apiKey} />
           )}
+          {page === 'saves' && <SavesPage notify={notify} />}
+          {page === 'graphics' && <GraphicsPage notify={notify} />}
+          {page === 'live' && <LivePage settings={settings} setSettings={setSettings} notify={notify} mods={mods} setPage={setPage} />}
           {page === 'tools' && (
             <ToolsPage
               settings={settings}
@@ -221,6 +230,17 @@ export default function App() {
 
         {openMod && (
           <ModDetail mod={openMod} onClose={() => setOpenId(null)} notify={notify} hasApiKey={!!settings.apiKey} requirements={requirements[openMod.id] || []} />
+        )}
+
+        {summary && (
+          <SessionSummary
+            session={summary}
+            onClose={() => setSummary(null)}
+            onHistory={() => {
+              setSummary(null);
+              setPage('live');
+            }}
+          />
         )}
 
         {dragging && (

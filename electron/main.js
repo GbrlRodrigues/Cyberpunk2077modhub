@@ -15,6 +15,11 @@ const Saves = require('./core/saves');
 const { diagnose } = require('./core/diagnostics');
 const GameVersion = require('./core/gameVersion');
 const Companion = require('./core/companion');
+const { ModHistory } = require('./core/modHistory');
+const { listSaves } = require('./core/saveList');
+const Graphics = require('./core/graphics');
+const Benchmark = require('./core/benchmark');
+const { Live } = require('./core/live');
 
 const DEV = process.env.MODHUB_DEV === '1';
 const MIME = {
@@ -62,6 +67,8 @@ const DEFAULT_SETTINGS = {
   gameVersion: null,
   patchNotice: null,
   crashNotice: null,
+  // v0.5
+  teleports: [], // [{ id, name, x, y, z, yaw }]
 };
 
 const backupDir = () => settings.backupDir || path.join(app.getPath('documents'), 'Cyberpunk 2077 ModHub', 'Backup dos saves');
@@ -84,8 +91,24 @@ async function autoBackup() {
 }
 
 const OVERLAY_LABELS = {
-  'pt-BR': { search: 'Buscar', run: 'Executar', empty: 'Nenhum comando salvo ainda. Adicione na aba Comandos de cada mod no ModHub.' },
-  en: { search: 'Search', run: 'Run', empty: 'No commands saved yet. Add them in each mod\'s Commands tab in ModHub.' },
+  'pt-BR': {
+    search: 'Buscar', run: 'Executar', empty: 'Nenhum comando salvo ainda. Adicione na aba Comandos de cada mod no ModHub.',
+    tabMenu: 'Mod menu', tabCommands: 'Comandos', time: 'Hora', weather: 'Clima', speed: 'Velocidade do tempo', apply: 'Aplicar', reset: 'Automático',
+    money: 'Dinheiro', give: 'Adicionar', heal: 'Curar', ammo: 'Munição', wanted: 'Limpar procura', godon: 'Ligar modo deus', godoff: 'Desligar modo deus',
+    car: 'Chamar carro', bike: 'Chamar moto', nosave: 'Carregue um save primeiro.', codeware: 'O clima precisa do mod Codeware.',
+    '24h_weather_sunny': 'Sol', '24h_weather_light_clouds': 'Poucas nuvens', '24h_weather_cloudy': 'Nublado', '24h_weather_heavy_clouds': 'Muito nublado',
+    '24h_weather_fog': 'Neblina', '24h_weather_rain': 'Chuva', '24h_weather_toxic_rain': 'Chuva tóxica', '24h_weather_pollution': 'Poluição',
+    '24h_weather_sandstorm': 'Tempestade de areia',
+  },
+  en: {
+    search: 'Search', run: 'Run', empty: "No commands saved yet. Add them in each mod's Commands tab in ModHub.",
+    tabMenu: 'Mod menu', tabCommands: 'Commands', time: 'Time', weather: 'Weather', speed: 'Time speed', apply: 'Apply', reset: 'Automatic',
+    money: 'Money', give: 'Add', heal: 'Heal', ammo: 'Ammo', wanted: 'Clear wanted', godon: 'Enable god mode', godoff: 'Disable god mode',
+    car: 'Call car', bike: 'Call bike', nosave: 'Load a save first.', codeware: 'Weather needs the Codeware mod.',
+    '24h_weather_sunny': 'Sunny', '24h_weather_light_clouds': 'Light clouds', '24h_weather_cloudy': 'Cloudy', '24h_weather_heavy_clouds': 'Heavy clouds',
+    '24h_weather_fog': 'Fog', '24h_weather_rain': 'Rain', '24h_weather_toxic_rain': 'Toxic rain', '24h_weather_pollution': 'Pollution',
+    '24h_weather_sandstorm': 'Sandstorm',
+  },
 };
 let companionTimer = null;
 function syncCompanion() {
@@ -93,13 +116,48 @@ function syncCompanion() {
   companionTimer = setTimeout(async () => {
     try {
       if (!settings.gameDir) return;
-      if (!settings.overlay) return Companion.remove(settings.gameDir);
+      if (!settings.overlay) {
+        await collectSessions();
+        return Companion.remove(settings.gameDir);
+      }
       await Companion.sync(settings.gameDir, await manager.listMods(), OVERLAY_LABELS[settings.language] || OVERLAY_LABELS['pt-BR']);
     } catch {
       /* o overlay é opcional: nunca atrapalha o resto */
     }
   }, 400);
 }
+
+/** Guarda sessões terminadas e avisa a interface para mostrar o resumo. */
+async function collectSessions() {
+  const fresh = await live.importSessions();
+  if (fresh.length) send('session:new', fresh[fresh.length - 1]);
+}
+
+/** O Windows não deixa abrir para escrita um .exe que está rodando. */
+async function gameRunning() {
+  if ((await live.state()).running) return true;
+  if (!settings.exePath) return false;
+  try {
+    const fh = await fs.promises.open(settings.exePath, 'r+');
+    await fh.close();
+    return false;
+  } catch (err) {
+    return ['EBUSY', 'ETXTBSY'].includes(err.code);
+  }
+}
+
+const graphicsFile = () => Graphics.defaultFile();
+const graphicsUndo = () => path.join(dataDir(), 'graphics-undo.json');
+const presetsFile = () => path.join(dataDir(), 'graphics-presets.json');
+async function graphicsState() {
+  const undo = fs.existsSync(graphicsUndo());
+  const presets = await F.readJson(presetsFile(), []);
+  return { options: await Graphics.read(graphicsFile()), presets, undo, running: await gameRunning(), file: graphicsFile() };
+}
+async function needClosedGame() {
+  if (await gameRunning()) throw new Error('Feche o jogo antes: ele sobrescreve as configurações ao sair.');
+}
+
 let settings = { ...DEFAULT_SETTINGS };
 
 async function loadSettings() {
@@ -113,6 +171,8 @@ async function saveSettings() {
 
 let manager;
 let nexus;
+let history;
+let live;
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -120,6 +180,7 @@ function send(channel, payload) {
 const notifyMods = () => {
   send('mods:changed');
   syncCompanion();
+  manager.listMods().then((mods) => history.record(mods)).catch(() => {});
 };
 
 // ---------- atividade (página de downloads/instalações) ----------
@@ -383,6 +444,54 @@ function registerIpc() {
     return { ...settings };
   });
 
+  handle('saves:list', async () => listSaves(savesDir(), await manager.listMods(), history));
+  handle('saves:show', async (folder) => {
+    const dir = path.join(savesDir(), path.basename(folder));
+    if (!fs.existsSync(dir)) throw new Error('Pasta não encontrada.');
+    shell.openPath(dir);
+  });
+
+  // ---------- gráficos ----------
+  handle('graphics:get', async () => graphicsState());
+  handle('graphics:apply', async (changes) => {
+    await needClosedGame();
+    const r = await Graphics.apply(graphicsFile(), changes, graphicsUndo());
+    return { ...r, state: await graphicsState() };
+  });
+  handle('graphics:undo', async () => {
+    await needClosedGame();
+    await Graphics.undo(graphicsFile(), graphicsUndo());
+    return graphicsState();
+  });
+  handle('graphics:savePreset', async (name, values) => {
+    const clean = String(name || '').trim().slice(0, 60);
+    if (!clean) throw new Error('Dê um nome ao preset.');
+    const list = (await F.readJson(presetsFile(), [])).filter((p) => p.name.toLowerCase() !== clean.toLowerCase());
+    list.push({ name: clean, savedAt: new Date().toISOString(), values });
+    await F.writeJson(presetsFile(), list.sort((a, b) => a.name.localeCompare(b.name)));
+    return graphicsState();
+  });
+  handle('graphics:deletePreset', async (name) => {
+    await F.writeJson(presetsFile(), (await F.readJson(presetsFile(), [])).filter((p) => p.name !== name));
+    return graphicsState();
+  });
+
+  // ---------- benchmark ----------
+  handle('bench:list', async () => listBench());
+  handle('bench:open', async (id) => {
+    const run = (await listBench()).find((r) => r.id === id);
+    if (!run) throw new Error('Pasta não encontrada.');
+    shell.openPath(run.dir);
+  });
+
+  // ---------- mod menu e sessões ----------
+  handle('live:state', async () => ({ ...(await live.state()), overlay: !!settings.overlay }));
+  handle('live:send', async (action, args) => live.send(action, args));
+  handle('sessions:list', async () => {
+    await collectSessions();
+    return live.sessions();
+  });
+
   // ---------- diagnóstico ----------
   handle('diag:run', async () => {
     if (!settings.gameDir) throw new Error('Pasta do jogo não configurada. Abra as Configurações.');
@@ -528,6 +637,8 @@ function registerIpc() {
   });
 }
 
+const listBench = () => Benchmark.listBenchmarks(Benchmark.defaultDir(app.getPath('documents')), history);
+
 // ---------- janela ----------
 
 protocol.registerSchemesAsPrivileged([
@@ -563,6 +674,8 @@ app.whenReady().then(async () => {
   await loadSettings();
   manager = new ModManager({ dataDir: dataDir(), getGameDir: () => settings.gameDir });
   nexus = new NexusClient({ dataDir: dataDir(), getApiKey: () => settings.apiKey });
+  history = new ModHistory(path.join(dataDir(), 'mod-history.json'));
+  live = new Live({ getGameDir: () => settings.gameDir, sessionsFile: path.join(dataDir(), 'sessions.json') });
   activity = await F.readJson(activityFile(), []);
 
   // modhub://asset/<idDoMod>/<arquivo>  → capas dos mods
@@ -573,12 +686,14 @@ app.whenReady().then(async () => {
       asset: path.join(dataDir(), 'mods'),
       appearance: path.join(dataDir(), 'appearance'),
       fonts: path.join(dataDir(), 'fonts'),
+      saves: savesDir(),
     };
     const root = roots[url.hostname];
     if (!root) return new Response('negado', { status: 403 });
     const parts = decodeURIComponent(url.pathname).split('/').filter(Boolean);
     const file = path.join(root, ...parts);
     if (!file.startsWith(root + path.sep)) return new Response('negado', { status: 403 });
+    if (url.hostname === 'saves' && path.basename(file) !== 'screenshot.png') return new Response('negado', { status: 403 });
     const res = await net.fetch(pathToFileURL(file).toString());
     // Fontes são carregadas com CORS: a página (file://) precisa de permissão explícita.
     const type = MIME[path.extname(file).toLowerCase()] || res.headers.get('content-type') || 'application/octet-stream';
@@ -621,6 +736,9 @@ async function checkUpdates() {
 }
 
 async function startupChecks() {
+  await history.record(await manager.listMods());
+  await collectSessions();
+  setInterval(() => collectSessions().catch(() => {}), 10_000);
   syncCompanion();
   if (!settings.gameDir) return;
   // Patch do jogo
