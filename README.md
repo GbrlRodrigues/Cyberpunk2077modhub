@@ -4,7 +4,7 @@ Gerenciador de mods para Cyberpunk 2077, no estilo do Content Manager do Assetto
 Instala mods a partir de `.zip`, `.7z`, `.rar` ou pasta, liga e desliga sem apagar,
 desinstala sem deixar lixo e mostra tudo num grid com capa e categoria do Nexus Mods.
 
-> **Status:** v0.5. Veja o [roteiro](#roteiro) para o que vem a seguir.
+> **Status:** v0.6. Veja o [roteiro](#roteiro) para o que vem a seguir.
 
 ## Instalação
 
@@ -136,6 +136,19 @@ O Companion (mod de CET) recebe pedidos do app por arquivo e executa no jogo: ho
 comandos dos mods. O mesmo menu aparece na janela ModHub do CET. Ao fechar o jogo, o app mostra
 o resumo da sessão.
 
+Com "Fechar o ModHub ao iniciar o jogo" ligado, a janela é fechada de verdade durante o jogo e
+fica só um ícone na bandeja. Quando o jogo fecha, o app volta já com o resumo (dá para desligar).
+
+### Criar mod de textura
+Mostra as imagens do jogo (contatos, anúncios, TV, placas, pichações, telas de carregamento...)
+por categoria, com zoom e os recortes de cada painel. Troque a imagem inteira ou só um recorte,
+exporte em PNG para editar fora, junte várias trocas no mesmo mod e gere o `.archive`, instalado
+direto no ModHub ou salvo em `.zip`. Todas as resoluções da textura são geradas juntas.
+
+Usa o [WolvenKit](https://github.com/WolvenKit/WolvenKit) (GPL-3.0) por linha de comando, baixado
+da página oficial na primeira vez, junto com o .NET da Microsoft (cerca de 80 MB). Os arquivos do
+jogo só são lidos.
+
 ### Ferramentas
 - **Backup dos saves:** um backup só, substituído a cada vez, numa pasta normal do Windows
   (`Documentos\Cyberpunk 2077 ModHub\Backup dos saves`, dá para mudar). Automático antes da
@@ -154,6 +167,7 @@ Mods sem vínculo podem ser ligados colando o link da página.
 ### Onde ficam os dados
 - Configurações e chave da API: `%APPDATA%\cyberpunk2077-modhub\settings.json`
 - Lista de mods e imagens: `%APPDATA%\cyberpunk2077-modhub\data\`
+- Criador de texturas (ferramentas, cache e projetos): `%APPDATA%\cyberpunk2077-modhub\data\texmaker\`
 - Arquivos guardados (desligados e substituídos): `<jogo>\_modmanager\`
 
 ## Estrutura do código
@@ -169,6 +183,8 @@ electron/
     nexus.js         API do Nexus com cache local
     live.js          mod menu e sessões (conversa com o Companion)
     graphics.js      edição do UserSettings.json do jogo
+    texmaker.js      criador de mods de textura (WolvenKit)
+    textures.js      quais texturas aparecem e em que categoria
     fsutil.js        utilitários de arquivos
 src/                 interface (React)
   themes.js          temas e fontes
@@ -187,7 +203,9 @@ tests/               testes do núcleo com uma pasta de jogo falsa
 - [x] Galeria (imagens da descrição), requisitos e atualizações de mods
 - [x] Backup dos saves, ajuda em crash, aviso de patch
 - [x] Saves visual, gráficos com sliders e presets, benchmark, resumo da sessão, mod menu
+- [x] Criador de mods de textura; app volta com o resumo quando o jogo fecha
 - [x] Página inicial com imagem e logo trocáveis
 - [x] Temas, fonte e idioma (PT-BR / EN)
 - [x] Instalador `.exe` com atualização automática
+- [ ] Anúncios em vídeo e animados no criador de texturas
 - [ ] Atalhos do CET lidos do próprio jogo

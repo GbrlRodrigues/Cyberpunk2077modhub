@@ -494,3 +494,58 @@ input[type='range'] { padding: 0; accent-color: var(--accent); flex: 1; max-widt
 .ses-totals { padding: 4px 22px 0; }
 .ses-totals strong { font-size: 28px; color: var(--accent); }
 .session-summary p:first-of-type { font-size: 16px; }
+
+/* ---------- criador de mods de textura ---------- */
+.content:has(> .tex-page) { padding: 0; }
+.tex-page { display: grid; grid-template-columns: 300px 1fr; height: 100%; animation: fade 0.2s both; }
+.tex-tree { background: var(--panel); display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+.tex-search { margin: 14px 14px 8px; }
+.tree-scroll { flex: 1; overflow-y: auto; padding: 0 8px 14px; }
+.tree-row { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; border-radius: 8px; padding: 6px 10px; text-align: left; transition: background 0.12s; }
+.tree-row:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.tree-row.active { background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.tree-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tree-row.d1 { padding-left: 26px; }
+.tree-row.d2 { padding-left: 46px; }
+.tree-row.d3 { padding-left: 64px; }
+.tree-cat { font-weight: 600; margin-top: 4px; }
+.tree-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-arrow { color: var(--accent); transition: transform 0.15s; font-size: 11px; width: 10px; }
+.tree-arrow.open { transform: rotate(90deg); }
+.tree-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.tree-parts { border-left: 1px solid var(--border); margin-left: 24px; }
+.tree-parts .tree-row { padding-left: 16px; font-size: 13px; }
+.tree-empty { padding: 8px 12px; }
+.tex-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tex-head, .tex-project, .tex-fit { display: flex; align-items: center; gap: 10px; padding: 10px 18px; min-height: 58px; }
+.tex-head { border-bottom: 1px solid var(--border); }
+.tex-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tex-name strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tex-head button, .tex-project button, .tex-fit button { flex: none; }
+.ghost-btn.on { border-color: var(--accent); color: var(--accent); }
+.tex-view {
+  position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; user-select: none;
+  background: repeating-conic-gradient(rgba(127, 127, 127, 0.16) 0 25%, rgba(127, 127, 127, 0.06) 0 50%) 0 0 / 22px 22px;
+}
+.tex-view:active { cursor: grabbing; }
+.tex-stage { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.tex-stage svg { position: absolute; inset: 0; pointer-events: none; }
+.tex-canvas canvas { display: block; }
+.tex-canvas.pixel canvas { image-rendering: pixelated; }
+.tex-stage rect { fill: none; stroke: color-mix(in srgb, var(--accent) 38%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.tex-stage rect.hov { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tex-stage rect.sel { stroke: var(--accent); stroke-width: 3px; }
+.tex-hover { position: absolute; top: 12px; left: 12px; background: var(--panel); border-radius: 8px; padding: 5px 10px; font-size: 13px; pointer-events: none; }
+.tex-zoom { position: absolute; right: 14px; bottom: 14px; display: flex; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; cursor: default; }
+.tex-zoom button { background: none; border: 0; padding: 7px 12px; }
+.tex-zoom button:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.tex-zoom span { min-width: 52px; text-align: center; font-family: var(--font-num); font-size: 13px; }
+.tex-wait { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--accent) 8%, transparent) 50%, transparent 70%) 0 0 / 220% 100%; animation: texWait 1.4s linear infinite; }
+@keyframes texWait { from { background-position: 120% 0; } to { background-position: -100% 0; } }
+.tex-fit { border-top: 1px solid var(--border); min-height: 50px; }
+.tex-project { border-top: 1px solid var(--border); background: var(--panel); }
+.tex-project select { max-width: 200px; }
+.tex-project input { width: 200px; }
+.tex-count { white-space: nowrap; }
+.tex-intro { max-width: 620px; margin: 8vh auto 0; padding: 0 20px; line-height: 1.6; }
+.tex-progress { display: flex; flex-direction: column; gap: 2px; margin-top: 18px; }

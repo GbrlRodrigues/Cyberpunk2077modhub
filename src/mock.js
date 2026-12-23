@@ -171,7 +171,7 @@ export function createMock() {
       addFonts: () => wait({ ...settings }),
       removeFont: (file) => wait((settings = { ...settings, customFonts: settings.customFonts.filter((f) => f.file !== file) })),
     },
-    app: { version: () => wait('0.5.0'), installUpdate: () => wait(), onUpdateReady: () => () => {}, checkUpdate: () => wait({ state: 'checking' }), updateStatus: () => wait({ state: window.__mockUpd || 'latest', version: '0.4.3', percent: 42, log: 'C:\\Users\\Gabriel\\AppData\\Roaming\\cyberpunk2077-modhub\\updater.log' }), onUpdateStatus: () => () => {} },
+    app: { version: () => wait('0.6.0'), installUpdate: () => wait(), onUpdateReady: () => () => {}, checkUpdate: () => wait({ state: 'checking' }), updateStatus: () => wait({ state: window.__mockUpd || 'latest', version: '0.4.3', percent: 42, log: 'C:\\Users\\Gabriel\\AppData\\Roaming\\cyberpunk2077-modhub\\updater.log' }), onUpdateStatus: () => () => {} },
     commands: {
       parse: () => wait({ hotkeys: [{ keys: 'F6', desc: 'Abrir catálogo' }], console: [{ code: 'Game.AddToInventory("Items.money", 5000)', desc: 'Dinheiro' }], notes: 'Requer CET 1.30' }),
       suggest: () => wait({ hotkeys: [{ keys: 'F5', desc: 'Abrir o menu de aparências' }], console: [] }),
@@ -247,10 +247,12 @@ export function createMock() {
     sessions: {
       list: () => wait([mockSession(now)]),
       onNew: (f) => {
-        if (window.__mockSummary) setTimeout(() => f(mockSession(now)), 300);
+        if (window.__mockSummary) setTimeout(f, 300);
         return () => {};
       },
+      pending: () => wait(window.__mockSummary ? mockSession(now) : null),
     },
+    tex: mockTex(wait),
     diag: {
       run: () =>
         wait({
@@ -273,5 +275,63 @@ export function createMock() {
       open: () => wait(),
     },
     notices: { dismiss: (k) => wait((settings = { ...settings, [k === 'patch' ? 'patchNotice' : 'crashNotice']: null })), on: () => () => {}, onSettings: () => () => {} },
+  };
+}
+
+/** Criador de mods com imagens desenhadas na hora (nada do jogo). */
+function mockTex(wait) {
+  const draw = (w, h) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const x = c.getContext('2d');
+    for (let i = 0; i < 16; i++) {
+      const s = w / 4;
+      const [px, py] = [(i % 4) * s, Math.floor(i / 4) * s];
+      const g = x.createLinearGradient(px, py, px + s, py + s);
+      g.addColorStop(0, `hsl(${i * 23} 70% 45%)`);
+      g.addColorStop(1, `hsl(${i * 23 + 40} 60% 20%)`);
+      x.fillStyle = g;
+      x.fillRect(px + s * 0.03, py + s * 0.03, s * 0.94, s * 0.94);
+      x.fillStyle = '#fff8';
+      x.beginPath();
+      x.arc(px + s / 2, py + s * 0.4, s * 0.17, 0, 7);
+      x.ellipse(px + s / 2, py + s * 0.95, s * 0.32, s * 0.3, 0, Math.PI, 0);
+      x.fill();
+    }
+    return c.toDataURL();
+  };
+  const names = ['judy', 'panam', 'river', 'kerry', 'johnny', 'takemura', 'rogue', 'wakako', 'dino', 'regina', 'padre', 'mr_hands', 'viktor', 'misty', 'delamain', 'unknown'];
+  const list = [['contacts', '', 'avatars0'], ['contacts', '', 'avatars1'], ['contacts', '', 'avatars_ep1'], ['tv', '', 'n54'], ['ads', 'cirrus', 'cirrus_atlas1'], ['ads', 'cirrus', 'cirrus_atlas2'], ['ads', 'nicola', 'nicola_atlas'], ['signs', 'signage', 'pizza_a'], ['graffiti', 'maelstrom', 'maelstrom_skull_01']];
+  let project = null;
+  const save = (edits) => wait({ ...(project = { ...project, edits }) });
+  return {
+    status: () => wait({ ready: !window.__mockTexNew, projects: project ? [{ id: project.id, name: project.name, count: project.edits.length }] : [] }),
+    install: () => wait(),
+    index: () => wait(list.map(([cat, group, name]) => ({ id: `${cat}\\${name}`, cat, group, name }))),
+    open: (id) => {
+      const rects = (i) => [(i % 4) / 4, Math.floor(i / 4) / 4, ((i % 4) + 1) / 4, (Math.floor(i / 4) + 1) / 4];
+      return wait({
+        id,
+        name: id.split('\\').pop(),
+        textures: [
+          { path: 'a.xbm', width: 1024, height: 1024, url: draw(1024, 1024), compression: 'TCM_QualityColor' },
+          { path: 'b.xbm', width: 512, height: 512, url: draw(512, 512), compression: 'TCM_QualityColor' },
+        ],
+        parts: names.map((name, i) => ({ name, rects: { 'a.xbm': rects(i), 'b.xbm': rects(i) } })),
+      });
+    },
+    project: () => wait({ ...project }),
+    create: (name) => ((project = { id: 'mock-project', name, edits: [] }), wait({ ...project })),
+    rename: (id, name) => ((project = { ...project, name }), wait({ ...project })),
+    remove: () => ((project = null), wait([])),
+    edit: (id, e) => save([...project.edits.filter((x) => x.item !== e.item || x.part !== e.part), { fit: 'cover', file: 'x', ...e }]),
+    unedit: (id, e) => save(project.edits.filter((x) => x.item !== e.item || x.part !== e.part)),
+    pick: () => wait(null),
+    exportPng: () => wait('x'),
+    build: () => wait({}),
+    saveZip: () => wait('x'),
+    installMod: () => wait('x'),
+    onProgress: () => () => {},
   };
 }

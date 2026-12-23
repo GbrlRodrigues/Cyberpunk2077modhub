@@ -82,6 +82,14 @@ export const SlidersIcon = (p) => (
   </svg>
 );
 
+export const PictureIcon = (p) => (
+  <svg {...base} {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="8.5" cy="9.5" r="1.8" />
+    <path d="m4 18 5.500-5 3.500 3 3.500-4 4 4.500" />
+  </svg>
+);
+
 export const GamepadIcon = (p) => (
   <svg {...base} {...p}>
     <path d="M7.5 7h9a5 5 0 0 1 4.9 4l.6 4.2a2.6 2.6 0 0 1-4.6 2L15.500 15h-7l-1.900 2.200a2.600 2.600 0 0 1-4.600-2L2.600 11a5 5 0 0 1 4.900-4Z" />

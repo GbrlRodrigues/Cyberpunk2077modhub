@@ -1,9 +1,9 @@
 // Processo principal do Electron: janela, configurações, fila de instalação
 // e ponte entre a interface (React) e o núcleo.
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const crypto = require('crypto');
 const F = require('./core/fsutil');
@@ -20,6 +20,8 @@ const { listSaves } = require('./core/saveList');
 const Graphics = require('./core/graphics');
 const Benchmark = require('./core/benchmark');
 const { Live } = require('./core/live');
+const A = require('./core/archive');
+const { TexMaker } = require('./core/texmaker');
 
 const DEV = process.env.MODHUB_DEV === '1';
 const MIME = {
@@ -33,6 +35,10 @@ let win = null;
 app.setPath('userData', path.join(app.getPath('appData'), 'cyberpunk2077-modhub'));
 app.setAppUserModelId('com.gbrlrodrigues.cp2077modhub');
 
+// Um ModHub por vez: abrir de novo só traz de volta o que já está rodando.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => showWindow());
+
 // ---------- configurações ----------
 
 const dataDir = () => path.join(app.getPath('userData'), 'data');
@@ -44,6 +50,7 @@ const DEFAULT_SETTINGS = {
   apiKey: '',
   launchArgs: '',
   closeOnLaunch: false,
+  reopenAfterGame: true, // com closeOnLaunch: volta com o resumo quando o jogo fecha
   language: 'pt-BR',
   lastSession: null,
   // aparência
@@ -130,8 +137,12 @@ function syncCompanion() {
 /** Guarda sessões terminadas e avisa a interface para mostrar o resumo. */
 async function collectSessions() {
   const fresh = await live.importSessions();
-  if (fresh.length) send('session:new', fresh[fresh.length - 1]);
+  if (!fresh.length) return;
+  // Fica guardada até a interface buscar: a janela pode estar fechada ou ainda abrindo.
+  pendingSession = fresh[fresh.length - 1];
+  send('session:new');
 }
+let pendingSession = null;
 
 /** O Windows não deixa abrir para escrita um .exe que está rodando. */
 async function gameRunning() {
@@ -142,9 +153,15 @@ async function gameRunning() {
     await fh.close();
     return false;
   } catch (err) {
-    return ['EBUSY', 'ETXTBSY'].includes(err.code);
+    if (['EBUSY', 'ETXTBSY'].includes(err.code)) return true;
+    // Pasta protegida (ex.: Arquivos de Programas): não dá para saber pelo arquivo.
+    return ['EPERM', 'EACCES'].includes(err.code) && process.platform === 'win32' ? inTaskList(path.basename(settings.exePath)) : false;
   }
 }
+const inTaskList = (exe) =>
+  new Promise((resolve) => {
+    execFile('tasklist.exe', ['/NH', '/FI', `IMAGENAME eq ${exe}`], { windowsHide: true }, (err, out) => resolve(!err && out.toLowerCase().includes(exe.toLowerCase().slice(0, 25))));
+  });
 
 const graphicsFile = () => Graphics.defaultFile();
 const graphicsUndo = () => path.join(dataDir(), 'graphics-undo.json');
@@ -173,6 +190,7 @@ let manager;
 let nexus;
 let history;
 let live;
+let tex;
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -487,10 +505,59 @@ function registerIpc() {
   // ---------- mod menu e sessões ----------
   handle('live:state', async () => ({ ...(await live.state()), overlay: !!settings.overlay }));
   handle('live:send', async (action, args) => live.send(action, args));
+  handle('sessions:pending', async () => {
+    const s = pendingSession;
+    pendingSession = null;
+    return s;
+  });
   handle('sessions:list', async () => {
     await collectSessions();
     return live.sessions();
   });
+
+  // ---------- criador de mods de textura ----------
+  const texProgress = (p) => send('tex:progress', p);
+  const pngFilter = [{ name: 'Imagem PNG', extensions: ['png'] }];
+  const texFile = (base) => path.join(app.getPath('pictures'), `${base.replace(/[^\w.-]+/g, '_')}.png`);
+  handle('tex:status', async () => ({ ready: await tex.toolsReady(), projects: await tex.projects() }));
+  handle('tex:install', async () => tex.installTools(texProgress));
+  handle('tex:index', async () => (await tex.index(texProgress)).map(({ id, cat, group, name }) => ({ id, cat, group, name })));
+  handle('tex:open', async (id) => tex.open(id));
+  handle('tex:project', async (id) => tex.project(id));
+  handle('tex:create', async (name) => tex.createProject(name));
+  handle('tex:rename', async (id, name) => tex.renameProject(id, name));
+  handle('tex:delete', async (id) => tex.deleteProject(id));
+  handle('tex:edit', async (id, edit) => tex.setEdit(id, edit));
+  handle('tex:remove', async (id, target) => tex.removeEdit(id, target));
+  handle('tex:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Imagem', properties: ['openFile'], filters: [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  handle('tex:exportPng', async (name, data) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: texFile(String(name)), filters: pngFilter });
+    if (r.canceled) return null;
+    await fs.promises.writeFile(r.filePath, Buffer.from(data));
+    return r.filePath;
+  });
+  handle('tex:build', async (id, renders) => {
+    const zip = await tex.build(id, renders, texProgress);
+    return { zip, name: path.basename(zip) };
+  });
+  handle('tex:saveZip', async (id) => {
+    const zip = await builtZip(id);
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), path.basename(zip)), filters: [{ name: 'Zip', extensions: ['zip'] }] });
+    if (r.canceled) return null;
+    await fs.promises.copyFile(zip, r.filePath);
+    shell.showItemInFolder(r.filePath);
+    return r.filePath;
+  });
+  handle('tex:installMod', async (id) => startInstall(await builtZip(id)));
+  const builtZip = async (id) => {
+    const p = await tex.project(id);
+    const zip = p.zip && path.join(tex.projectDir(id), path.basename(p.zip));
+    if (!zip || !fs.existsSync(zip)) throw new Error('Gere o mod primeiro.');
+    return zip;
+  };
 
   // ---------- diagnóstico ----------
   handle('diag:run', async () => {
@@ -632,7 +699,9 @@ function registerIpc() {
     settings.lastSession = new Date().toISOString();
     settings.crashNotice = null;
     await saveSettings();
-    if (settings.closeOnLaunch) setTimeout(() => app.quit(), 1500);
+    if (settings.closeOnLaunch) {
+      setTimeout(() => (settings.reopenAfterGame ? waitForGame() : app.quit()), 1500);
+    }
     return settings.lastSession;
   });
 }
@@ -676,6 +745,7 @@ app.whenReady().then(async () => {
   nexus = new NexusClient({ dataDir: dataDir(), getApiKey: () => settings.apiKey });
   history = new ModHistory(path.join(dataDir(), 'mod-history.json'));
   live = new Live({ getGameDir: () => settings.gameDir, sessionsFile: path.join(dataDir(), 'sessions.json') });
+  tex = new TexMaker({ dir: path.join(dataDir(), 'texmaker'), getGameDir: () => settings.gameDir, extract: A.extract, compress: A.compress, fetch: (u) => net.fetch(u) });
   activity = await F.readJson(activityFile(), []);
 
   // modhub://asset/<idDoMod>/<arquivo>  → capas dos mods
@@ -687,6 +757,7 @@ app.whenReady().then(async () => {
       appearance: path.join(dataDir(), 'appearance'),
       fonts: path.join(dataDir(), 'fonts'),
       saves: savesDir(),
+      tex: path.join(dataDir(), 'texmaker'),
     };
     const root = roots[url.hostname];
     if (!root) return new Response('negado', { status: 403 });
@@ -694,6 +765,7 @@ app.whenReady().then(async () => {
     const file = path.join(root, ...parts);
     if (!file.startsWith(root + path.sep)) return new Response('negado', { status: 403 });
     if (url.hostname === 'saves' && path.basename(file) !== 'screenshot.png') return new Response('negado', { status: 403 });
+    if (url.hostname === 'tex' && !(MIME[path.extname(file).toLowerCase()] || '').startsWith('image/')) return new Response('negado', { status: 403 });
     const res = await net.fetch(pathToFileURL(file).toString());
     // Fontes são carregadas com CORS: a página (file://) precisa de permissão explícita.
     const type = MIME[path.extname(file).toLowerCase()] || res.headers.get('content-type') || 'application/octet-stream';
@@ -735,6 +807,16 @@ async function checkUpdates() {
   return { checked: mods.length, available };
 }
 
+/** Crash na última sessão. */
+async function checkCrash() {
+  if (!settings.gameDir || !settings.lastSession) return;
+  const d = await diagnose(settings.gameDir, await manager.listMods(), { lastSession: settings.lastSession, previousSession: settings.previousSession }).catch(() => null);
+  if (d?.crash && (!settings.crashNotice || settings.crashNotice.date !== d.crash.date)) {
+    settings.crashNotice = { date: d.crash.date, errors: d.totalErrors };
+    await saveSettings();
+  }
+}
+
 async function startupChecks() {
   await history.record(await manager.listMods());
   await collectSessions();
@@ -750,14 +832,7 @@ async function startupChecks() {
     if (cur) settings.gameVersion = cur;
     await saveSettings();
   }
-  // Crash na última sessão
-  if (settings.lastSession) {
-    const d = await diagnose(settings.gameDir, await manager.listMods(), { lastSession: settings.lastSession, previousSession: settings.previousSession }).catch(() => null);
-    if (d?.crash && (!settings.crashNotice || settings.crashNotice.date !== d.crash.date)) {
-      settings.crashNotice = { date: d.crash.date, errors: d.totalErrors };
-      await saveSettings();
-    }
-  }
+  await checkCrash();
   send('settings:changed', { ...settings });
   // Atualizações de mods: no máximo a cada 12 h
   if (settings.apiKey && (!settings.lastUpdateCheck || Date.now() - new Date(settings.lastUpdateCheck).getTime() > 12 * 3600_000)) {
@@ -818,4 +893,66 @@ function setupUpdater() {
   }
 }
 
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => {
+  if (!waiting) app.quit();
+});
+
+// ---------- esperar o jogo fechar ----------
+//
+// Com "fechar ao abrir o jogo", a janela é destruída (libera a memória dela) e
+// fica só este processo leve com um ícone na bandeja. Quando o jogo fecha, a
+// janela volta já com o resumo da sessão.
+
+let waiting = null; // { seen, misses }
+let tray = null;
+
+function showWindow() {
+  if (!win || win.isDestroyed()) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function waitForGame() {
+  const en = settings.language === 'en';
+  if (!tray) {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png')).resize({ width: 16, height: 16 }));
+    tray.on('click', showWindow);
+  }
+  tray.setToolTip(en ? 'ModHub: waiting for the game to close' : 'ModHub: esperando o jogo fechar');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: en ? 'Open ModHub' : 'Abrir o ModHub', click: showWindow },
+      { label: en ? 'Quit' : 'Sair', click: () => app.quit() },
+    ]),
+  );
+  const already = !!waiting;
+  waiting = { seen: false, misses: 0 };
+  if (win && !win.isDestroyed()) win.destroy();
+  if (!already) pollGame();
+}
+
+async function pollGame() {
+  while (waiting) {
+    await new Promise((r) => setTimeout(r, 3000));
+    if (await gameRunning().catch(() => false)) {
+      waiting.seen = true;
+      waiting.misses = 0;
+      continue;
+    }
+    // A Steam pode abrir o jogo, fechar e abrir de novo: só vale depois de 3 "não" seguidos.
+    // Se o jogo nunca apareceu (não abriu, ou a pasta não deixa saber), fica só na bandeja.
+    if (!waiting.seen || ++waiting.misses < 3) continue;
+    await afterGame();
+  }
+}
+
+async function afterGame() {
+  waiting = null;
+  await collectSessions().catch(() => {});
+  showWindow();
+  tray?.destroy();
+  tray = null;
+  await checkCrash().catch(() => {});
+  send('settings:changed', { ...settings });
+}

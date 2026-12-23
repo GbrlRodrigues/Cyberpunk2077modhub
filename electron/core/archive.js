@@ -3,6 +3,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
 
 const SUPPORTED = ['.zip', '.7z', '.rar'];
 
@@ -49,6 +50,15 @@ async function extract(src, dest, onProgress = () => {}) {
   onProgress(100);
 }
 
+/** Cria um .zip com o conteúdo de uma pasta. */
+async function compress(dir, zip) {
+  const bin = sevenZipPath();
+  await fsp.chmod(bin, 0o755).catch(() => {});
+  await new Promise((resolve, reject) => {
+    execFile(bin, ['a', '-tzip', '-mx=1', zip, '.'], { cwd: dir, windowsHide: true }, (err) => (err ? reject(new Error('Não consegui criar o .zip do mod.')) : resolve()));
+  });
+}
+
 function md5File(file) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('md5');
@@ -74,4 +84,4 @@ function parseNexusFilename(file) {
   return { name: clean.replace(/[_]+/g, ' ').trim(), nexusId: null };
 }
 
-module.exports = { SUPPORTED, isArchive, extract, md5File, parseNexusFilename };
+module.exports = { SUPPORTED, isArchive, extract, compress, md5File, parseNexusFilename };

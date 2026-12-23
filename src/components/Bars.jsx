@@ -1,4 +1,4 @@
-import { GearIcon, HomeIcon, GridIcon, DownloadIcon, ToolsIcon, SaveIcon, SlidersIcon, GamepadIcon } from './Icons.jsx';
+import { GearIcon, HomeIcon, GridIcon, DownloadIcon, ToolsIcon, SaveIcon, SlidersIcon, GamepadIcon, PictureIcon } from './Icons.jsx';
 import { useEffect, useState } from 'react';
 import { api, formatSize, timeAgo } from '../api.js';
 import { useT } from '../i18n.js';
@@ -30,6 +30,9 @@ export function TopBar({ page, setPage, stats, busyCount, toolsAlert }) {
         </NavBtn>
         <NavBtn id="live" title={t('nav.live')}>
           <GamepadIcon />
+        </NavBtn>
+        <NavBtn id="textures" title={t('nav.textures')}>
+          <PictureIcon />
         </NavBtn>
         <NavBtn id="tools" title={t('nav.tools')}>
           <ToolsIcon />

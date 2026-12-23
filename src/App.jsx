@@ -10,6 +10,7 @@ import DownloadsPage from './pages/DownloadsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import ToolsPage from './pages/ToolsPage.jsx';
 import SavesPage from './pages/SavesPage.jsx';
+import TexturesPage from './pages/TexturesPage.jsx';
 import GraphicsPage from './pages/GraphicsPage.jsx';
 import LivePage, { SessionSummary } from './pages/LivePage.jsx';
 import { formatDate } from './api.js';
@@ -37,6 +38,8 @@ export default function App() {
   const [summary, setSummary] = useState(null);
 
   const t = useMemo(() => makeT(settings.language || 'pt-BR'), [settings.language]);
+  // Página que recebe arquivos soltos na janela no lugar do instalador de mods.
+  const dropRef = useRef(null);
   const openRef = useRef(null);
   openRef.current = openId;
 
@@ -112,7 +115,9 @@ export default function App() {
       if (item.status === 'aguardando') notify(tr('app.needsConfirm', { name: item.name }), 'warn');
     });
     const offUpd = api.app?.onUpdateReady?.((info) => setUpdate(info));
-    const offSes = api.sessions.onNew(setSummary);
+    const takeSummary = () => api.sessions.pending().then((s) => s && setSummary(s)).catch(() => {});
+    const offSes = api.sessions.onNew(takeSummary);
+    takeSummary(); // o app pode ter acabado de voltar depois do jogo
     const offSet = api.notices?.onSettings?.((s) => setSettings(s));
     const offNotice = api.notices?.on?.((n) => {
       const tr = tRef.current;
@@ -151,6 +156,7 @@ export default function App() {
       if (!files.length) return;
       if (!settings.gameDir) return notify(tRef.current('app.needGameDir'), 'error');
       const paths = files.map((f) => api.install.pathForFile(f)).filter(Boolean);
+      if (dropRef.current && files.every((f) => /\.(png|jpe?g|webp)$/i.test(f.name))) return dropRef.current(paths);
       try {
         await api.install.start(paths);
         setPage('downloads');
@@ -198,6 +204,7 @@ export default function App() {
             <ModsPage mods={mods} onOpen={setOpenId} notify={notify} gameReady={gameReady} requirements={requirements} hasApiKey={!!settings.apiKey} />
           )}
           {page === 'saves' && <SavesPage notify={notify} />}
+          {page === 'textures' && <TexturesPage notify={notify} dropRef={dropRef} gameReady={gameReady} setPage={setPage} />}
           {page === 'graphics' && <GraphicsPage notify={notify} />}
           {page === 'live' && <LivePage settings={settings} setSettings={setSettings} notify={notify} mods={mods} setPage={setPage} />}
           {page === 'tools' && (
@@ -245,7 +252,7 @@ export default function App() {
 
         {dragging && (
           <div className="drop-overlay">
-            <div className="drop-box">{t('app.drop')}</div>
+            <div className="drop-box">{t(page === 'textures' ? 'tex.drop' : 'app.drop')}</div>
           </div>
         )}
 

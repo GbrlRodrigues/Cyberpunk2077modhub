@@ -265,6 +265,14 @@ export default function SettingsPage({ settings, setSettings, notify }) {
             {settings.closeOnLaunch ? t('set.yes') : t('set.no')}
           </button>
         </Field>
+        {settings.closeOnLaunch && (
+          <Field label={t('set.reopen')} hint={t('set.reopenHint')}>
+            <button className={`switch ${settings.reopenAfterGame !== false ? 'on' : ''}`} onClick={() => set({ reopenAfterGame: settings.reopenAfterGame === false })}>
+              <span className="knob" />
+              {settings.reopenAfterGame !== false ? t('set.yes') : t('set.no')}
+            </button>
+          </Field>
+        )}
       </section>
 
       {/* ---------- Nexus ---------- */}
