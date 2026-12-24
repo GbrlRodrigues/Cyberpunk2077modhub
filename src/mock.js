@@ -61,7 +61,7 @@ export function createMock() {
   let settings = {
     gameDir: 'C:\\Games\\Cyberpunk 2077',
     exePath: 'C:\\Games\\Cyberpunk 2077\\bin\\x64\\Cyberpunk2077.exe',
-    apiKey: '',
+    apiKey: window.__mockKey ? 'x' : '',
     launchArgs: '-modded',
     closeOnLaunch: false,
     lastSession: new Date(now - 26 * 3600000).toISOString(),
@@ -149,6 +149,7 @@ export function createMock() {
     },
     activity: {
       list: () => wait(activity),
+      onRemove: () => () => {},
       clear: () => wait((activity = activity.filter((a) => !['concluido', 'erro', 'cancelado'].includes(a.status)))),
       onUpdate: (f) => (listeners.activity.add(f), () => listeners.activity.delete(f)),
     },
@@ -171,7 +172,7 @@ export function createMock() {
       addFonts: () => wait({ ...settings }),
       removeFont: (file) => wait((settings = { ...settings, customFonts: settings.customFonts.filter((f) => f.file !== file) })),
     },
-    app: { version: () => wait('0.7.0'), installUpdate: () => wait(), onUpdateReady: () => () => {}, checkUpdate: () => wait({ state: 'checking' }), updateStatus: () => wait({ state: window.__mockUpd || 'latest', version: '0.4.3', percent: 42, log: 'C:\\Users\\Gabriel\\AppData\\Roaming\\cyberpunk2077-modhub\\updater.log' }), onUpdateStatus: () => () => {} },
+    app: { version: () => wait('0.8.0'), installUpdate: () => wait(), onUpdateReady: () => () => {}, checkUpdate: () => wait({ state: 'checking' }), updateStatus: () => wait({ state: window.__mockUpd || 'latest', version: '0.4.3', percent: 42, log: 'C:\\Users\\Gabriel\\AppData\\Roaming\\cyberpunk2077-modhub\\updater.log' }), onUpdateStatus: () => () => {} },
     commands: {
       parse: () => wait({ hotkeys: [{ keys: 'F6', desc: 'Abrir catálogo' }], console: [{ code: 'Game.AddToInventory("Items.money", 5000)', desc: 'Dinheiro' }], notes: 'Requer CET 1.30' }),
       suggest: () => wait({ hotkeys: [{ keys: 'F5', desc: 'Abrir o menu de aparências' }], console: [] }),
@@ -252,6 +253,7 @@ export function createMock() {
       },
       pending: () => wait(window.__mockSummary ? mockSession(now) : null),
     },
+    collections: mockCollections(wait),
     nxm: { status: () => wait({ on: !!window.__mockNxm, other: 'Vortex' }), set: (on) => ((window.__mockNxm = on), wait({ on, other: 'Vortex' })), pending: () => wait(false), onReceived: () => () => {} },
     tex: mockTex(wait),
     diag: {
@@ -335,4 +337,29 @@ function mockTex(wait) {
     installMod: () => wait('x'),
     onProgress: () => () => {},
   };
+}
+
+/** Coleções de exemplo; window.__mockCol escolhe a situação: 'grátis', 'rodando' ou nada. */
+function mockCollections(wait) {
+  const c = document.createElement('canvas');
+  c.width = 385; c.height = 580;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 385, 580);
+  g.addColorStop(0, '#0ff'); g.addColorStop(0.5, '#609'); g.addColorStop(1, '#f06');
+  x.fillStyle = g; x.fillRect(0, 0, 385, 580);
+  const names = ['Cyber Engine Tweaks', 'RED4ext', 'redscript', 'ArchiveXL', 'TweakXL', 'Codeware', 'Nova LUT', 'Virtual Car Dealer', 'Better Netrunning', 'Night City Alive', 'Preem Water', 'Limited HUD', 'Ragdoll Physics Overhaul', 'Appearance Menu Mod'];
+  const mode = () => window.__mockCol;
+  const make = () => {
+    const live = mode();
+    const mods = names.map((name, i) => ({
+      key: String(i), name, version: `1.${i}.0`, optional: i > 10, selected: i !== 13, kind: 'nexus', size: 38e6 * (i + 1), message: i === 0 ? 'Mantive a sua versão, que é mais nova.' : '', had: i === 0, percent: 62,
+      installed: 'x', enabled: true, state: !live || i < 6 ? 'ok' : i < 8 && live === 'rodando' ? 'baixando' : 'pendente',
+    }));
+    if (!live) { mods[9].state = 'erro'; mods[9].message = 'Esse arquivo não está mais disponível no Nexus.'; mods[13].state = 'pendente'; }
+    mods.push({ key: '14', name: 'Patch do autor', kind: 'externo', selected: true, state: 'manual', instructions: 'Baixe a versão 2.1 na página.', url: 'https://example.com', size: 0 });
+    const wanted = mods.filter((m) => m.selected);
+    return { slug: 'demo', name: 'Welcome to Night City', author: 'V', summary: 'Uma base estável com visual, trânsito e jogabilidade melhorados.', instructions: 'Instale os frameworks primeiro e abra o jogo uma vez.', url: 'https://example.com', revision: 41, latest: live ? 41 : 42, cover: c.toDataURL(), status: live ? 'rodando' : 'pronta', running: !!live, waiting: live === 'grátis' ? '6' : null, mods, total: wanted.length, done: wanted.filter((m) => m.state === 'ok').length, failed: live ? 0 : 1, size: 1.9e9, enabled: 12 };
+  };
+  const one = () => wait(make());
+  return { list: () => wait([make()]), opened: () => wait(null), add: one, check: one, select: one, start: one, pause: one, free: one, external: one, toggle: one, remove: () => wait([]), onUpdate: () => () => {} };
 }

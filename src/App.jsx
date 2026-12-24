@@ -10,6 +10,7 @@ import DownloadsPage from './pages/DownloadsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import ToolsPage from './pages/ToolsPage.jsx';
 import SavesPage from './pages/SavesPage.jsx';
+import CollectionsPage from './pages/CollectionsPage.jsx';
 import TexturesPage from './pages/TexturesPage.jsx';
 import GraphicsPage from './pages/GraphicsPage.jsx';
 import LivePage, { SessionSummary } from './pages/LivePage.jsx';
@@ -38,6 +39,9 @@ export default function App() {
   const [summary, setSummary] = useState(null);
 
   const t = useMemo(() => makeT(settings.language || 'pt-BR'), [settings.language]);
+  const [collections, setCollections] = useState([]);
+  const [collectionFocus, setCollectionFocus] = useState(null);
+  const refreshCollections = useCallback(() => api.collections.list().then(setCollections).catch(() => {}), []);
   // Página que recebe arquivos soltos na janela no lugar do instalador de mods.
   const dropRef = useRef(null);
   const openRef = useRef(null);
@@ -116,7 +120,20 @@ export default function App() {
     });
     const offUpd = api.app?.onUpdateReady?.((info) => setUpdate(info));
     const takeSummary = () => api.sessions.pending().then((s) => s && setSummary(s)).catch(() => {});
-    const takeNxm = () => api.nxm.pending().then((p) => p && (setOpenId(null), setPage('downloads'))).catch(() => {});
+    const takeNxm = () => api.nxm.pending().then((p) => {
+        if (!p) return;
+        setOpenId(null);
+        if (p === 'collections') Promise.all([refreshCollections(), api.collections.opened()]).then(([, slug]) => slug && setCollectionFocus(slug));
+        setPage(p);
+      }).catch(() => {});
+    refreshCollections();
+    const running = {};
+    const offCol = api.collections.onUpdate((c) => {
+      setCollections((list) => (list.some((x) => x.slug === c.slug) ? list.map((x) => (x.slug === c.slug ? c : x)) : [c, ...list]));
+      if (running[c.slug] && !c.running && c.status === 'pronta') notify(tRef.current(c.failed ? 'col.doneFail' : 'col.done', { name: c.name, n: c.failed }), c.failed ? 'warn' : 'ok');
+      running[c.slug] = c.running;
+    });
+    const offRem = api.activity.onRemove((id) => setActivity((list) => list.filter((a) => a.id !== id)));
     const offNxm = api.nxm.onReceived(takeNxm);
     takeNxm();
     const offSes = api.sessions.onNew(takeSummary);
@@ -133,6 +150,8 @@ export default function App() {
       offUpd?.();
       offSes();
       offNxm();
+      offCol();
+      offRem();
       offSet?.();
       offNotice?.();
     };
@@ -205,7 +224,23 @@ export default function App() {
         <main className="content" key={page}>
           {page === 'home' && <HomePage setPage={setPage} settings={settings} stats={stats} />}
           {page === 'mods' && (
-            <ModsPage mods={mods} onOpen={setOpenId} notify={notify} gameReady={gameReady} requirements={requirements} hasApiKey={!!settings.apiKey} />
+            <ModsPage mods={mods} collections={collections} onOpen={setOpenId} notify={notify} gameReady={gameReady} requirements={requirements} hasApiKey={!!settings.apiKey} />
+          )}
+          {page === 'collections' && (
+            <CollectionsPage
+              list={collections}
+              reload={refreshCollections}
+              focus={collectionFocus}
+              clearFocus={() => setCollectionFocus(null)}
+              notify={notify}
+              gameReady={gameReady}
+              hasApiKey={!!settings.apiKey}
+              setPage={setPage}
+              onOpenMod={(id) => {
+                setPage('mods');
+                setOpenId(id);
+              }}
+            />
           )}
           {page === 'saves' && <SavesPage notify={notify} />}
           {page === 'textures' && <TexturesPage notify={notify} dropRef={dropRef} gameReady={gameReady} setPage={setPage} />}

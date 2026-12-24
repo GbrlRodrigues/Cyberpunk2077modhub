@@ -82,6 +82,14 @@ export const SlidersIcon = (p) => (
   </svg>
 );
 
+export const StackIcon = (p) => (
+  <svg {...base} {...p}>
+    <path d="m12 3 9 4.500-9 4.500-9-4.500z" />
+    <path d="m3 12 9 4.500 9-4.500" />
+    <path d="m3 16.500 9 4.500 9-4.500" />
+  </svg>
+);
+
 export const PictureIcon = (p) => (
   <svg {...base} {...p}>
     <rect x="3" y="4" width="18" height="16" rx="2" />

@@ -9,8 +9,7 @@ test('nxm: lê o link do site e recusa o que não serve', () => {
   assert.deepEqual(parseNxm('nxm://cyberpunk2077/mods/107/files/456?key=aB-c_1&expires=1700000000&user_id=9'), { modId: 107, fileId: 456, key: 'aB-c_1', expires: 1700000000 });
   assert.deepEqual(parseNxm('nxm://Cyberpunk2077/mods/107/files/456'), { modId: 107, fileId: 456, key: null, expires: null });
   assert.throws(() => parseNxm('nxm://skyrim/mods/1/files/2'), /outro jogo/);
-  assert.throws(() => parseNxm('nxm://cyberpunk2077/collections/abc/revisions/3'), /coleções/);
-  for (const bad of ['nxm://cyberpunk2077/mods/../files/1', 'https://nexusmods.com', 'x', '']) assert.throws(() => parseNxm(bad), /inválido/);
+  for (const bad of ['nxm://cyberpunk2077/mods/../files/1', 'nxm://cyberpunk2077/collections/abc/revisions/3', 'https://nexusmods.com', 'x', '']) assert.throws(() => parseNxm(bad), /inválido/);
 });
 
 const file = (file_id, name, category_name, file_name = `${name}-1-${file_id}.zip`) => ({ file_id, name, category_name, file_name });
@@ -29,6 +28,10 @@ test('nxm: atualiza o arquivo certo e deixa opcionais e variantes conviverem', (
   assert.equal(pick(5, { id: 'a', fileId: 1 }), 'a', 'principal com outro nome no lugar do que saiu');
   assert.equal(pick(2, { id: 'a' }), 'a', 'instalação antiga sem registro do arquivo');
   assert.equal(pick(4, { id: 'a' }), null);
+  const parts = { files: [file(1, 'Roupas 2K', 'MAIN'), file(2, 'Roupas 4K', 'MAIN'), file(3, 'Parte 1', 'OPTIONAL'), file(4, 'Parte 2', 'OPTIONAL'), file(5, 'Parte 1', 'OLD_VERSION')] };
+  assert.equal(findReplaced(parts, 2, [{ id: 'a', fileId: 1 }]), null, '2K e 4K não são versões');
+  assert.equal(findReplaced(parts, 4, [{ id: 'a', fileId: 3 }]), null, 'partes convivem');
+  assert.equal(findReplaced(parts, 3, [{ id: 'a', fileId: 5 }]), 'a');
   assert.equal(findReplaced({ files: [], file_updates: [{ old_file_id: 1, new_file_id: 2 }, { old_file_id: 2, new_file_id: 1 }] }, 9, [{ id: 'a', fileId: 1 }]), null, 'ciclo não trava');
 });
 

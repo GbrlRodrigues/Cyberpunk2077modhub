@@ -16,7 +16,6 @@ function parseNxm(input) {
   }
   if (u.protocol !== 'nxm:') throw new Error('Link do Nexus inválido.');
   if (u.hostname.toLowerCase() !== GAME) throw new Error('Esse download é de outro jogo. O ModHub só recebe mods do Cyberpunk 2077.');
-  if (/^\/collections\//i.test(u.pathname)) throw new Error('O ModHub ainda não baixa coleções, só mods individuais.');
   const m = u.pathname.match(/^\/mods\/(\d+)\/files\/(\d+)\/?$/i);
   if (!m) throw new Error('Link do Nexus inválido.');
   const key = u.searchParams.get('key');
@@ -61,12 +60,13 @@ function findReplaced(list, fileId, installed) {
   const older = known.find((m) => m.file && leadsTo(Number(m.file.file_id)));
   if (older) return older.id;
   if (!target) return null;
-  const alike = known.find((m) => m.file && plain(target.name) && plain(m.file.name) === plain(target.name));
+  const gone = (f) => !f || !['MAIN', 'OPTIONAL', 'MISCELLANEOUS', 'UPDATE'].includes(f.category_name);
+  // Nome igual fora os números. Se os dois ainda estão à venda, são partes ou tamanhos ("2K", "4K"), não versões.
+  const alike = known.find((m) => m.file && plain(target.name) && plain(m.file.name) === plain(target.name) && (gone(m.file) || gone(target)));
   if (alike) return alike.id;
   // Principal novo no lugar de um que saiu da lista atual. Outro principal
   // ainda à venda na página é uma variante: os dois ficam.
   if (target.category_name !== 'MAIN') return null;
-  const gone = (f) => !f || !['MAIN', 'OPTIONAL', 'MISCELLANEOUS', 'UPDATE'].includes(f.category_name);
   return known.find((m) => gone(m.file))?.id || null;
 }
 

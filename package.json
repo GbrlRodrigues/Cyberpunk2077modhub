@@ -1,6 +1,6 @@
 {
   "name": "cyberpunk2077-modhub",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Gerenciador de mods para Cyberpunk 2077",
   "main": "electron/main.js",
   "private": true,
@@ -16,7 +16,9 @@
     "7zip-bin": "^5.2.0",
     "electron-updater": "^6.8.11",
     "node-7z": "^3.0.0",
-    "node-unrar-js": "^2.0.2"
+    "node-unrar-js": "^2.0.2",
+    "seek-bzip": "^2.0.0",
+    "xxhash-wasm": "^1.1.0"
   },
   "devDependencies": {
     "@fontsource/chakra-petch": "^5.3.1",

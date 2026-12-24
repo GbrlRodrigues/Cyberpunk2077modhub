@@ -6,7 +6,7 @@ import ImportDialog from '../components/ImportDialog.jsx';
 
 const categoryOf = (m) => m.nexus?.category || '';
 
-export default function ModsPage({ mods, onOpen, notify, gameReady, requirements = {}, hasApiKey }) {
+export default function ModsPage({ mods, onOpen, notify, gameReady, requirements = {}, hasApiKey, collections = [] }) {
   const t = useT();
   const [checking, setChecking] = useState(false);
   const updates = mods.filter((m) => m.updateInfo?.available).length;
@@ -26,6 +26,9 @@ export default function ModsPage({ mods, onOpen, notify, gameReady, requirements
   const [sort, setSort] = useState('recentes');
   const [category, setCategory] = useState('todas');
   const [status, setStatus] = useState('todos');
+  const [collection, setCollection] = useState('todas');
+  const inCollection = useMemo(() => new Set(collections.find((c) => c.slug === collection)?.mods.map((m) => m.installed)), [collections, collection]);
+  const withMods = collections.filter((c) => c.mods.some((m) => m.installed));
   const [importing, setImporting] = useState(false);
 
   const categories = useMemo(() => [...new Set(mods.map(categoryOf))].sort((a, b) => a.localeCompare(b, t.locale)), [mods]);
@@ -35,6 +38,7 @@ export default function ModsPage({ mods, onOpen, notify, gameReady, requirements
     let list = mods.filter((m) => {
       if (q && !m.name.toLowerCase().includes(q) && !(m.nexus?.name || '').toLowerCase().includes(q)) return false;
       if (category !== 'todas' && categoryOf(m) !== category) return false;
+      if (collection !== 'todas' && !inCollection.has(m.id)) return false;
       if (status === 'ativos' && !m.enabled) return false;
       if (status === 'desligados' && m.enabled) return false;
       if (status === 'atualizacao' && !m.updateInfo?.available) return false;
@@ -49,7 +53,7 @@ export default function ModsPage({ mods, onOpen, notify, gameReady, requirements
     if (sort === 'za') list.sort((a, b) => -byName(a, b));
     if (sort === 'categoria') list.sort((a, b) => categoryOf(a).localeCompare(categoryOf(b), t.locale) || byName(a, b));
     return list;
-  }, [mods, query, sort, category, status, requirements]);
+  }, [mods, query, sort, category, status, requirements, collection, inCollection]);
 
   const run = async (fn) => {
     try {
@@ -88,6 +92,16 @@ export default function ModsPage({ mods, onOpen, notify, gameReady, requirements
           <option value="atualizacao">{t('mods.status.updates')}</option>
           <option value="requisitos">{t('mods.status.reqs')}</option>
         </select>
+        {withMods.length > 0 && (
+          <select value={collection} onChange={(e) => setCollection(e.target.value)} title={t('col.title')}>
+            <option value="todas">{t('col.filterAll')}</option>
+            {withMods.map((c) => (
+              <option key={c.slug} value={c.slug}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
         <div className="toolbar-spacer" />
         {hasApiKey && (
           <button className="ghost-btn" disabled={checking} onClick={checkUpdates}>

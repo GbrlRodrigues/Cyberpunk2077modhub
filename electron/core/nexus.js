@@ -23,6 +23,23 @@ const MODS_QUERY = `query ModHubMods($ids: [CompositeDomainWithIdInput!]!) {
   }
 }`;
 
+const COLLECTION_QUERY = (rev) => `query ModHubCollection($slug: String!${rev ? ', $revision: Int' : ''}) {
+  collectionRevision(slug: $slug${rev ? ', revision: $revision' : ''}, viewAdultContent: true) {
+    id
+    revisionNumber
+    downloadLink
+    collection {
+      slug
+      name
+      summary
+      user { name }
+      game { domainName }
+      tileImage { url }
+      latestPublishedRevision { revisionNumber }
+    }
+  }
+}`;
+
 /** URLs de imagens embutidas na descrição (BBCode ou HTML). */
 function descriptionImages(description) {
   const urls = [];
@@ -151,6 +168,35 @@ class NexusClient {
 
   async getMod(modId) {
     return this.request(`${API}/games/${GAME}/mods/${modId}.json`);
+  }
+
+  /** Uma revisão de coleção (sem número: a última publicada). */
+  async getCollection(slug, revision = null) {
+    const key = this.getApiKey();
+    if (!key) throw new Error('Chave da API do Nexus não configurada.');
+    const res = await fetch(GRAPHQL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: key, 'Application-Name': APP_NAME, 'Application-Version': APP_VERSION },
+      body: JSON.stringify({ query: COLLECTION_QUERY(!!revision), variables: revision ? { slug, revision } : { slug } }),
+    });
+    if (res.status === 401) throw new Error('Chave da API do Nexus inválida.');
+    if (res.status === 429) throw new Error('Limite de consultas ao Nexus atingido. Tente mais tarde.');
+    if (!res.ok) throw new Error(`Nexus respondeu ${res.status}.`);
+    const json = await res.json();
+    if (json.data?.collectionRevision) return json.data.collectionRevision;
+    const msg = json.errors?.[0]?.message;
+    if (msg && !/not found|n[ãa]o encontrad/i.test(msg)) throw new Error(`O Nexus respondeu: ${msg}`);
+    return null;
+  }
+
+  /** downloadLink da revisão → endereço do arquivo com a lista. */
+  async collectionArchive(link) {
+    const u = new URL(String(link || ''), API);
+    if (u.origin !== new URL(API).origin) throw new Error('Link do Nexus inválido.');
+    const r = await this.request(u.toString());
+    const uri = (r?.download_links || (Array.isArray(r) ? r : [r?.download_link]))?.[0]?.URI;
+    if (!uri) throw new Error('O Nexus não liberou o download desta coleção.');
+    return uri;
   }
 
   /** Todos os arquivos da página do mod: { files, file_updates }. */

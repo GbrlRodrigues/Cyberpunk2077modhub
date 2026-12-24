@@ -127,11 +127,23 @@ async function readJson(file, fallback) {
 }
 
 /** Grava JSON de forma atômica (arquivo temporário + rename). */
-async function writeJson(file, data) {
-  await ensureDir(path.dirname(file));
-  const tmp = `${file}.${process.pid}.tmp`;
-  await fsp.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
-  await fsp.rename(tmp, file);
+const writing = new Map(); // arquivo → última gravação pedida
+
+/** Grava inteiro ou não grava. Pedidos simultâneos para o mesmo arquivo entram em fila. */
+function writeJson(file, data) {
+  const text = JSON.stringify(data, null, 2);
+  const job = (writing.get(file) || Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      await ensureDir(path.dirname(file));
+      const tmp = `${file}.${process.pid}.tmp`;
+      await fsp.writeFile(tmp, text, 'utf8');
+      await fsp.rename(tmp, file);
+    });
+  writing.set(file, job);
+  const done = () => writing.get(file) === job && writing.delete(file);
+  job.then(done, done);
+  return job;
 }
 
 module.exports = {

@@ -47,6 +47,20 @@ contextBridge.exposeInMainWorld('modhub', {
     retry: (id) => call('install:retry', id),
     pathForFile: (file) => webUtils.getPathForFile(file),
   },
+  collections: {
+    list: () => call('collections:list'),
+    opened: () => call('collections:opened'),
+    add: (url) => call('collections:add', url),
+    check: (slug, force) => call('collections:check', slug, force),
+    select: (slug, keys, on) => call('collections:select', slug, keys, on),
+    start: (slug) => call('collections:start', slug),
+    pause: (slug) => call('collections:pause', slug),
+    free: (slug, action) => call('collections:free', slug, action),
+    external: (slug, key) => call('collections:external', slug, key),
+    toggle: (slug, on) => call('collections:toggle', slug, on),
+    remove: (slug, opts) => call('collections:remove', slug, opts),
+    onUpdate: (fn) => on('collections:update', fn),
+  },
   nxm: {
     status: () => call('nxm:status'),
     set: (on) => call('nxm:set', on),
@@ -57,6 +71,7 @@ contextBridge.exposeInMainWorld('modhub', {
     list: () => call('activity:list'),
     clear: () => call('activity:clear'),
     onUpdate: (fn) => on('activity:update', fn),
+    onRemove: (fn) => on('activity:remove', fn),
   },
   scan: {
     unmanaged: () => call('scan:unmanaged'),

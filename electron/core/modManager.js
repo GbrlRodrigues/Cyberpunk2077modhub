@@ -11,13 +11,15 @@
 // Tudo que é movido fica dentro da pasta do jogo, então mover é instantâneo
 // e não ocupa espaço extra.
 
-const fsp = require('fs').promises;
+const { existsSync, promises: fsp } = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const F = require('./fsutil');
 const L = require('./layout');
 const A = require('./archive');
+const Fomod = require('./fomod');
+const R = require('./replicate');
 
 const BASE = '_base';
 
@@ -225,7 +227,7 @@ class ModManager {
    * Etapa 1: extrai e analisa. Não mexe no jogo.
    * Devolve um plano com conflitos para a interface confirmar.
    */
-  async prepareInstall(source, onProgress = () => {}, nexus = null) {
+  async prepareInstall(source, onProgress = () => {}, nexus = null, spec = null) {
     await this.load();
     this.game();
     const stat = await fsp.stat(source);
@@ -235,7 +237,7 @@ class ModManager {
     }
 
     const parsed = A.parseNexusFilename(source);
-    const name = isDir ? path.basename(source) : parsed.name;
+    const name = spec?.name ? L.sanitizeName(spec.name) : isDir ? path.basename(source) : parsed.name;
     const planId = crypto.randomUUID();
     let staging = source;
     let tmp = null;
@@ -243,12 +245,43 @@ class ModManager {
     if (!isDir) {
       tmp = path.join(os.tmpdir(), 'cp2077-modhub', planId);
       onProgress({ stage: 'extraindo', percent: 0 });
-      await A.extract(source, tmp, (p) => onProgress({ stage: 'extraindo', percent: p }));
-      staging = tmp;
+      staging = path.join(tmp, 'zip');
+      await A.extract(source, staging, (p) => onProgress({ stage: 'extraindo', percent: p })).catch(async (err) => {
+        await fsp.rm(tmp, { recursive: true, force: true });
+        throw err;
+      });
     }
 
     onProgress({ stage: 'analisando' });
+    // Zips com opções (FOMOD) ou com a lista de arquivos definida por uma coleção.
+    const notes = [];
+    let copies = null;
+    if (spec?.hashes?.length) {
+      const r = await R.pickByHash(staging, spec.hashes);
+      copies = r.copies;
+      if (r.missing.length) notes.push({ kind: 'missing', files: r.missing });
+    } else {
+      const fomod = await Fomod.find(staging);
+      if (fomod) {
+        const game = this.game();
+        const r = Fomod.resolve(fomod, spec?.choices, (rel) => existsSync(path.join(game, rel)));
+        if (r.copies.length) copies = r.copies;
+        if (r.defaulted) notes.push({ kind: 'defaults' });
+      }
+    }
+    if (copies || (spec?.patches && !tmp)) {
+      tmp ||= path.join(os.tmpdir(), 'cp2077-modhub', planId);
+      copies ||= (await F.walkFiles(staging)).map((rel) => ({ src: path.join(staging, rel), rel }));
+      // Nunca vincula arquivos de uma pasta do usuário: a instalação move o que está aqui.
+      if (isDir) for (const c of copies) await F.copyFile(c.src, path.join(tmp, 'sel', c.rel));
+      else await R.stage(copies, path.join(tmp, 'sel'));
+      staging = path.join(tmp, 'sel');
+    }
     const layout = await L.detectLayout(staging, name);
+    if (spec?.patches) {
+      const failed = await R.applyPatches(layout.mappings, spec.patches, spec.patchDir);
+      if (failed.length) notes.push({ kind: 'patches', files: failed });
+    }
     if (!layout.mappings.length) {
       if (tmp) await fsp.rm(tmp, { recursive: true, force: true });
       throw new Error('Não reconheci a estrutura deste mod. Nenhum arquivo foi instalado.');
@@ -298,6 +331,7 @@ class ModManager {
       mappings: layout.mappings,
       ignored: layout.ignored,
       method: layout.method,
+      notes,
       size,
       conflicts,
       absorb,
@@ -315,6 +349,7 @@ class ModManager {
       files: plan.mappings.map((m) => m.rel),
       ignored: plan.ignored,
       method: plan.method,
+      notes: plan.notes,
       size: plan.size,
       conflicts: plan.conflicts,
       absorb: this.absorbSummary(plan.absorb),
@@ -469,6 +504,40 @@ class ModManager {
     const plan = this.plans.get(planId);
     this.plans.delete(planId);
     if (plan?.tmp) await fsp.rm(plan.tmp, { recursive: true, force: true });
+  }
+
+  // ---------- ordem dos conflitos ----------
+
+  /**
+   * Reordena quem ganha entre estes mods (o último da lista ganha), sem mexer
+   * na posição de mods de fora. losers: Map<modId, Set<chave de arquivo>> com
+   * arquivos em que o mod deve perder dos outros da lista.
+   */
+  async reorder(ids, losers = new Map()) {
+    await this.load();
+    const rank = new Map(ids.map((id, i) => [id, i]));
+    let changed = 0;
+    for (const [key, stack] of Object.entries(this.state.stacks)) {
+      const slots = stack.map((s, i) => (rank.has(s.owner) ? i : -1)).filter((i) => i >= 0);
+      if (slots.length < 2) continue;
+      const loses = (s) => (losers.get(s.owner)?.has(key) ? 0 : 1);
+      const sorted = slots.map((i) => stack[i]).sort((a, b) => loses(a) - loses(b) || rank.get(a.owner) - rank.get(b.owner));
+      const next = [...stack];
+      slots.forEach((slot, i) => (next[slot] = sorted[i]));
+      const [oldTop, newTop] = [stack[stack.length - 1], next[next.length - 1]];
+      if (next.every((s, i) => s === stack[i])) continue;
+      if (oldTop !== newTop) {
+        const gamePath = path.join(this.game(), oldTop.rel);
+        const layer = this.mm('layers', newTop.owner, newTop.rel);
+        if (!(await F.exists(layer))) continue;
+        await F.moveFile(gamePath, this.mm('layers', oldTop.owner, oldTop.rel));
+        await F.moveFile(layer, path.join(this.game(), newTop.rel));
+      }
+      this.state.stacks[key] = next;
+      changed++;
+    }
+    if (changed) await this.save();
+    return changed;
   }
 
   // ---------- liga / desliga ----------

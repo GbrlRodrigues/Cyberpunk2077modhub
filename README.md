@@ -4,7 +4,7 @@ Gerenciador de mods para Cyberpunk 2077, no estilo do Content Manager do Assetto
 Instala mods a partir de `.zip`, `.7z`, `.rar` ou pasta, liga e desliga sem apagar,
 desinstala sem deixar lixo e mostra tudo num grid com capa e categoria do Nexus Mods.
 
-> **Status:** v0.7. Veja o [roteiro](#roteiro) para o que vem a seguir.
+> **Status:** v0.8. Veja o [roteiro](#roteiro) para o que vem a seguir.
 
 ## Instalação
 
@@ -169,6 +169,19 @@ os links `nxm://` do site, baixa e instala. Um arquivo novo atualiza o antigo; o
 da mesma página convivem. O arquivo baixado é apagado depois de instalar. Em conta grátis, a
 contagem do "Slow download" continua no site.
 
+### Coleções do Nexus
+Cole o link de uma coleção (ou clique no site) e confira a lista antes de instalar. O app segue o
+que o autor definiu: arquivo exato de cada mod, opções dos instaladores FOMOD, arquivos embutidos e
+ajustados, quem ganha em cada conflito e a ordem dos `.archive`.
+
+- **Premium** baixa tudo sozinho (4 por vez). **Conta grátis:** o app abre a página de cada mod; você
+  clica em "Slow download" e o resto é automático.
+- Dá para pausar, continuar depois, repetir o que falhou e atualizar para uma revisão nova, trocando
+  só o que mudou.
+- Mods que você já tinha não são baixados de novo nem rebaixados de versão, e ficam no jogo quando a
+  coleção sai.
+- Ainda não segue a ordem de carregamento dos REDmods.
+
 ### Onde ficam os dados
 - Configurações e chave da API: `%APPDATA%\cyberpunk2077-modhub\settings.json`
 - Lista de mods e imagens: `%APPDATA%\cyberpunk2077-modhub\data\`
@@ -186,6 +199,8 @@ electron/
     layout.js        estrutura de pastas do jogo e reconhecimento de mods
     archive.js       extração (.zip/.7z/.rar), MD5, nome de arquivo do Nexus
     nexus.js         API do Nexus com cache local
+    collections.js   coleções do Nexus
+    fomod.js         instaladores com opções
     nxm.js           links nxm:// e download de arquivos
     live.js          mod menu e sessões (conversa com o Companion)
     graphics.js      edição do UserSettings.json do jogo
@@ -214,6 +229,7 @@ tests/               testes do núcleo com uma pasta de jogo falsa
 - [x] Temas, fonte e idioma (PT-BR / EN)
 - [x] Instalador `.exe` com atualização automática
 - [x] Baixar e instalar pelo botão "Mod Manager Download" do Nexus
-- [ ] Coleções do Nexus
+- [x] Coleções do Nexus
+- [ ] Escolher as opções de instaladores FOMOD em mods avulsos
 - [ ] Anúncios em vídeo e animados no criador de texturas
 - [ ] Atalhos do CET lidos do próprio jogo

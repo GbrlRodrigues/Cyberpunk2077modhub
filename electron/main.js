@@ -24,6 +24,7 @@ const { Live } = require('./core/live');
 const A = require('./core/archive');
 const { TexMaker } = require('./core/texmaker');
 const Nxm = require('./core/nxm');
+const { Collections, parseCollectionUrl } = require('./core/collections');
 
 const DEV = process.env.MODHUB_DEV === '1';
 const MIME = {
@@ -40,8 +41,10 @@ app.setAppUserModelId('com.gbrlrodrigues.cp2077modhub');
 // Um ModHub por vez: abrir de novo só traz de volta o que já está rodando.
 if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on('second-instance', (_e, argv) => {
-  showWindow();
-  argv.filter(Nxm.isNxm).forEach(receiveNxm);
+  // Links que uma coleção estava esperando entram sem tirar o navegador da frente.
+  const links = argv.filter(Nxm.isNxm).filter((l) => !takenByCollection(l));
+  if (links.length || !argv.some(Nxm.isNxm)) showWindow();
+  links.forEach(receiveNxm);
 });
 
 // ---------- configurações ----------
@@ -196,6 +199,8 @@ let nexus;
 let history;
 let live;
 let tex;
+let collections;
+let collectionWasRunning = null;
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -291,10 +296,48 @@ const downloads = new Map(); // atividade → { link, abort }
 const downloadSlot = Nxm.limiter(3);
 let pendingNxm = false; // a janela ainda não mostrou a página de downloads
 
+function takenByCollection(url) {
+  try {
+    return !parseCollectionUrl(url) && !!collections?.takeLink(Nxm.parseNxm(url));
+  } catch {
+    return false;
+  }
+}
+
+/** Coleção clicada no site: baixa a lista e abre a página dela. */
+async function receiveCollection(link) {
+  const item = newActivity({ name: 'Coleção do Nexus', status: 'analisando' });
+  try {
+    openCollection = (await collections.add(link)).slug;
+    activity.splice(activity.indexOf(item), 1);
+    send('activity:remove', item.id);
+    pendingNxm = 'collections';
+    send('nxm:received');
+  } catch (err) {
+    updateActivity(item.id, { status: 'erro', message: err.message, finishedAt: new Date().toISOString() });
+  }
+}
+let openCollection = null; // a página deve abrir nesta
+
+/** Instala um mod de coleção sem perguntar: o que for substituído fica guardado. */
+async function installQuiet({ source, name, nexus: nx, spec }) {
+  const { mod, plan } = await manager.run(async () => {
+    const plan = await manager.prepareInstall(source, () => {}, nx, { ...spec, name });
+    await autoBackup();
+    return { plan, mod: await manager.commitInstall(plan.planId) };
+  });
+  notifyMods();
+  linkSlot(() => autoLinkNexus(mod)).catch(() => {});
+  return { mod, notes: plan.notes, replaced: plan.replaces?.id || null };
+}
+const linkSlot = Nxm.limiter(2);
+
 function receiveNxm(url) {
   let link;
   try {
-    link = Nxm.parseNxm(url);
+    const col = parseCollectionUrl(url);
+    if (col) receiveCollection(col);
+    else link = Nxm.parseNxm(url);
   } catch (err) {
     newActivity({ name: 'Nexus Mods', status: 'erro', message: err.message, finishedAt: new Date().toISOString() });
   }
@@ -302,7 +345,7 @@ function receiveNxm(url) {
     const busy = [...downloads.values()].some((d) => d.abort && d.link.modId === link.modId && d.link.fileId === link.fileId);
     if (!busy) downloadNexus(newActivity({ name: `Nexus Mods #${link.modId}`, status: 'na-fila' }).id, link);
   }
-  pendingNxm = true;
+  pendingNxm = 'downloads';
   send('nxm:received');
 }
 
@@ -367,6 +410,9 @@ async function commit(activityId, planId) {
       : `${plan.absorb.count} de ${plan.fileCount} arquivos já estavam no jogo e foram reconhecidos.`;
     if (mod.mergedFrom?.length) message += ` Juntou: ${mod.mergedFrom.join(', ')}.`;
   }
+  if (plan?.notes?.some((n) => n.kind === 'defaults')) message += ' Este mod tem opções de instalação; usei as recomendadas pelo autor.';
+  message = message.trim();
+  if (plan?.replaces) collections.remap(plan.replaces.id, mod.id);
   if (mod.replaced) message = `Atualizou a versão anterior${mod.replaced.version ? ` (${mod.replaced.version})` : ''}, mantendo notas e comandos. ${message}`.trim();
   updateActivity(activityId, {
     status: 'concluido',
@@ -690,6 +736,7 @@ function registerIpc() {
   handle('mod:enable', async (id) => {
     await autoBackup();
     const m = await manager.run(() => manager.enable(id));
+    await collections.afterEnable(id);
     notifyMods();
     return m;
   });
@@ -779,6 +826,44 @@ function registerIpc() {
     downloadNexus(activityId, job.link);
     return true;
   });
+  // ---------- coleções ----------
+  handle('collections:list', async () => collections.list());
+  handle('collections:opened', async () => {
+    const slug = openCollection;
+    openCollection = null;
+    return slug;
+  });
+  handle('collections:add', async (url) => collections.add(url));
+  handle('collections:check', async (slug, force) => collections.check(slug, force ? 0 : 12 * 3600_000));
+  handle('collections:select', async (slug, keys, on) => collections.select(slug, keys, on));
+  handle('collections:start', async (slug) => {
+    if (!settings.gameDir) throw new Error('Pasta do jogo não configurada. Abra as Configurações.');
+    if (await gameRunning()) throw new Error('Feche o jogo antes de mexer nos mods da coleção.');
+    const { premium } = await nexus.validate();
+    if (!premium && !nxmStatus().on) throw new Error('Na conta grátis, os mods chegam pelo botão do site. Ative "Receber downloads do site do Nexus" nas Configurações.');
+    return collections.start(slug, { premium });
+  });
+  handle('collections:pause', async (slug) => collections.pause(slug));
+  handle('collections:free', async (slug, action) => collections.free(slug, action));
+  handle('collections:external', async (slug, key) => {
+    const r = await dialog.showOpenDialog(win, { title: 'Arquivo do mod', properties: ['openFile'], filters: [{ name: 'Mods', extensions: ['zip', '7z', 'rar'] }] });
+    return r.canceled ? null : collections.external(slug, key, r.filePaths[0]);
+  });
+  handle('collections:toggle', async (slug, on) => {
+    if (await gameRunning()) throw new Error('Feche o jogo antes de mexer nos mods da coleção.');
+    await autoBackup();
+    const v = await collections.toggle(slug, on);
+    notifyMods();
+    return v;
+  });
+  handle('collections:remove', async (slug, opts) => {
+    if (opts?.uninstall && (await gameRunning())) throw new Error('Feche o jogo antes de mexer nos mods da coleção.');
+    if (opts?.uninstall) await autoBackup();
+    const l = await collections.remove(slug, opts || {});
+    notifyMods();
+    return l;
+  });
+
   handle('nxm:status', async () => nxmStatus());
   handle('nxm:set', async (on) => {
     if (on) app.setAsDefaultProtocolClient('nxm', ...nxmArgs());
@@ -863,6 +948,22 @@ app.whenReady().then(async () => {
   history = new ModHistory(path.join(dataDir(), 'mod-history.json'));
   live = new Live({ getGameDir: () => settings.gameDir, sessionsFile: path.join(dataDir(), 'sessions.json') });
   tex = new TexMaker({ dir: path.join(dataDir(), 'texmaker'), getGameDir: () => settings.gameDir, extract: A.extract, compress: A.compress, fetch: (u) => net.fetch(u) });
+  collections = new Collections({
+    dir: path.join(dataDir(), 'collections'),
+    nexus,
+    manager,
+    install: installQuiet,
+    openPage: (u) => shell.openExternal(u),
+    fetch: (u, o) => net.fetch(u, o),
+    onChange: (v) => {
+      send('collections:update', v);
+      if (v.running) collectionWasRunning = v.slug;
+      else if (collectionWasRunning === v.slug) {
+        collectionWasRunning = null;
+        if (v.status === 'pronta' && !waiting) showWindow();
+      }
+    },
+  });
   activity = await F.readJson(activityFile(), []);
 
   // modhub://asset/<idDoMod>/<arquivo>  → capas dos mods
@@ -875,6 +976,7 @@ app.whenReady().then(async () => {
       fonts: path.join(dataDir(), 'fonts'),
       saves: savesDir(),
       tex: path.join(dataDir(), 'texmaker'),
+      collections: path.join(dataDir(), 'collections'),
     };
     const root = roots[url.hostname];
     if (!root) return new Response('negado', { status: 403 });
@@ -882,6 +984,7 @@ app.whenReady().then(async () => {
     const file = path.join(root, ...parts);
     if (!file.startsWith(root + path.sep)) return new Response('negado', { status: 403 });
     if (url.hostname === 'saves' && path.basename(file) !== 'screenshot.png') return new Response('negado', { status: 403 });
+    if (url.hostname === 'collections' && path.basename(file) !== 'cover.img') return new Response('negado', { status: 403 });
     if (url.hostname === 'tex' && !(MIME[path.extname(file).toLowerCase()] || '').startsWith('image/')) return new Response('negado', { status: 403 });
     const res = await net.fetch(pathToFileURL(file).toString());
     // Fontes são carregadas com CORS: a página (file://) precisa de permissão explícita.
