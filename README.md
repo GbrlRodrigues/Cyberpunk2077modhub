@@ -117,7 +117,10 @@ no menu do CET, os comandos dos mods ligados, com busca e um botão para executa
   12 h) e marca os cards com ⬆. Instalar o zip novo de um mod **atualiza no lugar**,
   mantendo notas, comandos e vínculo.
 - **Requisitos** são deduzidos pelos arquivos (CET, RED4ext, redscript, ArchiveXL, TweakXL,
-  REDmod) e pela lista do Nexus. É só aviso: nunca impede o jogo de abrir.
+  REDmod, AudioXL, Audioware, Virtual Atelier, Codeware) e pela lista do Nexus. É só aviso:
+  nunca impede o jogo de abrir.
+- Ao **desinstalar**, o app mostra os mods que precisam daquele e os que ficam sem uso, para
+  tirar junto se você quiser.
 
 ### Saves
 Mostra os saves com miniatura, nível e tempo de jogo, e avisa quando um save usava um mod que

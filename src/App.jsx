@@ -278,7 +278,7 @@ export default function App() {
         <BottomBar settings={settings} onLaunch={launch} launching={launching} update={update} onUpdate={() => api.app.installUpdate()} />
 
         {openMod && (
-          <ModDetail mod={openMod} onClose={() => setOpenId(null)} notify={notify} hasApiKey={!!settings.apiKey} requirements={requirements[openMod.id] || []} />
+          <ModDetail mod={openMod} onClose={() => setOpenId(null)} notify={notify} hasApiKey={!!settings.apiKey} mods={mods} requirements={requirements} reqsError={settings.reqsError} />
         )}
 
         {summary && (

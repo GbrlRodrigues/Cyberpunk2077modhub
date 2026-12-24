@@ -143,12 +143,17 @@ export function createMock() {
               m.id,
               i === 1
                 ? [
-                    { key: 'cet', name: 'Cyber Engine Tweaks', ok: true, source: 'tipo' },
+                    { key: 'cet', name: 'Cyber Engine Tweaks', ok: true, source: 'tipo', providers: [mods[0].id] },
+                    { key: 'nexus:33442', name: 'AudioXL', ok: true, source: 'nexus', providers: [mods[2].id] },
+                    { key: 'nexus:9', name: 'Street Names', ok: false, optional: true, source: 'nexus', url: 'https://www.nexusmods.com/cyberpunk2077/mods/9' },
+                    { key: 'ext:Site', name: 'Pacote de vozes', ok: null, external: true, source: 'nexus', url: 'https://example.com' },
                     { key: 'nexus:4885', name: 'Mod Settings', ok: false, source: 'nexus', url: 'https://www.nexusmods.com/cyberpunk2077/mods/4885' },
                   ]
                 : i === 4
                   ? [{ key: 'redscript', name: 'redscript', ok: false, source: 'tipo', url: 'https://www.nexusmods.com/cyberpunk2077/mods/1511' }]
-                  : [{ key: 'archivexl', name: 'ArchiveXL', ok: true, source: 'tipo' }],
+                  : i > 4 && i < 8 && mods[1]
+                    ? [{ key: 'dep', name: mods[1].name, ok: true, source: 'nexus', providers: [mods[1].id] }]
+                    : [{ key: 'archivexl', name: 'ArchiveXL', ok: true, source: 'tipo' }],
             ]),
           ),
         ),
