@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, coverUrl, formatDate, formatSize, isMock } from '../api.js';
 import { useT } from '../i18n.js';
 import { bbcodeToHtml } from '../bbcode.js';
 import { CloseIcon, PuzzleIcon } from './Icons.jsx';
 import CommandsTab from './CommandsTab.jsx';
+import { dependentsOf, orphansOf } from '../related.mjs';
 
 const galleryUrl = (mod, file) => (isMock ? file : `modhub://asset/${mod.id}/${file}`);
 
-export default function ModDetail({ mod, onClose, notify, hasApiKey, requirements = [] }) {
+export default function ModDetail({ mod, onClose, notify, hasApiKey, mods = [], requirements: allReqs = {}, reqsError }) {
+  const requirements = allReqs[mod.id] || [];
+  const dependents = useMemo(() => dependentsOf(mod.id, mods, allReqs), [mod.id, mods, allReqs]);
   const t = useT();
   const [tab, setTab] = useState('sobre');
   const [link, setLink] = useState('');
@@ -55,7 +58,7 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey, requirement
   const cover = coverUrl(mod);
   const gallery = mod.nexus?.gallery || [];
   const upd = mod.updateInfo?.available ? mod.updateInfo : null;
-  const missing = requirements.filter((r) => !r.ok);
+  const missing = requirements.filter((r) => r.ok === false && !r.optional);
   const nx = mod.nexus;
   const showLink = !nx || nx.status !== 'ok' || relink;
 
@@ -192,21 +195,36 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey, requirement
                 <section className="reqs">
                   <h4 className="cmd-title">{t('req.title')}</h4>
                   {requirements.map((r) => (
-                    <div key={r.key} className={`req ${r.ok ? 'ok' : 'missing'}`}>
-                      <span className="req-icon">{r.ok ? '✓' : '!'}</span>
+                    <div key={r.key} className={`req ${r.ok ? 'ok' : r.external || r.optional ? 'info' : 'missing'}`}>
+                      <span className="req-icon">{r.ok ? '✓' : r.external ? '↗' : r.optional ? '–' : '!'}</span>
                       <span className="req-name">{r.name}</span>
                       <span className="muted small">
-                        {r.ok ? t('req.ok') : r.notes === 'args' ? t('req.args') : t('req.missing')}
+                        {r.external ? t('req.external') : r.ok ? t('req.ok') : r.notes === 'args' ? t('req.args') : r.notes === 'off' ? t('req.off') : t('req.missing')}
+                        {r.optional ? ` · ${t('req.optional')}` : ''}
                         {r.source === 'nexus' ? ` · ${t('req.fromNexus')}` : ''}
                       </span>
                       {!r.ok && r.url && (
                         <a className="ghost-btn small" href={r.url} target="_blank" rel="noreferrer">
-                          Nexus
+                          {r.external ? t('req.open') : 'Nexus'}
                         </a>
                       )}
                     </div>
                   ))}
                   {missing.length > 0 && <p className="muted small">{t('req.never')}</p>}
+                </section>
+              )}
+              {reqsError && nx?.status === 'ok' && <p className="muted small">{t('req.nexusFailed', { error: reqsError })}</p>}
+              {dependents.length > 0 && (
+                <section>
+                  <h4 className="cmd-title">{t('dep.title')}</h4>
+                  <p className="dep-list">
+                    {dependents.map((d) => (
+                      <span key={d.mod.id} className="chip">
+                        {d.mod.name}
+                        {d.optional ? ` (${t('req.optional')})` : ''}
+                      </span>
+                    ))}
+                  </p>
                 </section>
               )}
               {nx?.dlc?.length > 0 && <p className="muted small">{t('req.dlc', { list: nx.dlc.join(', ') })}</p>}
@@ -269,18 +287,19 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey, requirement
         )}
 
         {confirmUninstall && (
-          <Confirm
-            title={t('detail.confirm.uninstall.title')}
-            text={t('detail.confirm.uninstall.text')}
-            confirmLabel={t('detail.confirm.uninstall.go')}
-            danger
+          <UninstallDialog
+            mod={mod}
+            mods={mods}
+            requirements={allReqs}
+            dependents={dependents}
             onCancel={() => setConfirmUninstall(false)}
-            onConfirm={() => {
+            onConfirm={(extra) => {
               setConfirmUninstall(false);
               run(async () => {
+                for (const id of extra) await api.mods.uninstall(id);
                 await api.mods.uninstall(mod.id);
                 onClose();
-              }, 'detail.msg.uninstalled');
+              }, extra.length ? 'dep.done' : 'detail.msg.uninstalled');
             }}
           />
         )}
@@ -313,6 +332,71 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey, requirement
         )}
       </div>
     </div>
+  );
+}
+
+/** Confirma a desinstalação e oferece levar junto os mods relacionados (nada vem marcado). */
+function UninstallDialog({ mod, mods, requirements, dependents, onCancel, onConfirm }) {
+  const t = useT();
+  const [picked, setPicked] = useState(() => new Set());
+  const flip = (ids, on) =>
+    setPicked((old) => {
+      const next = new Set(old);
+      for (const id of ids) on ? next.add(id) : next.delete(id);
+      return next;
+    });
+  const depIds = dependents.map((d) => d.mod.id);
+  // O que fica sem uso depende do que já está marcado para sair.
+  const orphans = [];
+  for (let found = true; found; ) {
+    const gone = [mod.id, ...depIds.filter((id) => picked.has(id)), ...orphans.filter((o) => picked.has(o.id)).map((o) => o.id)];
+    const more = orphansOf(gone, mods, requirements).filter((o) => !depIds.includes(o.id) && !orphans.some((x) => x.id === o.id));
+    orphans.push(...more);
+    found = more.length > 0;
+  }
+  const extra = [...depIds, ...orphans.map((o) => o.id)].filter((id) => picked.has(id));
+  const group = (title, hint, rows) => (
+    <div className="rel-group">
+      <div className="rel-head">
+        <b>{title}</b>
+        {rows.length > 1 && (
+          <button className="ghost-btn small" onClick={() => flip(rows.map((r) => r.id), !rows.every((r) => picked.has(r.id)))}>
+            {rows.every((r) => picked.has(r.id)) ? t('dep.none') : t('dep.all')}
+          </button>
+        )}
+      </div>
+      <p className="muted small">{hint}</p>
+      <div className="rel-rows">
+        {rows.map((r) => (
+          <label key={r.id} className="rel-row">
+            <input type="checkbox" checked={picked.has(r.id)} onChange={(e) => flip([r.id], e.target.checked)} />
+            <span>{r.name}</span>
+            {r.note && <span className="muted small">{r.note}</span>}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <Confirm
+      title={t('detail.confirm.uninstall.title')}
+      text={
+        <>
+          <p>{t('detail.confirm.uninstall.text')}</p>
+          {dependents.length > 0 &&
+            group(
+              t('dep.needs', { n: dependents.length }),
+              t('dep.needsHint'),
+              dependents.map((d) => ({ id: d.mod.id, name: d.mod.name, note: d.optional ? t('req.optional') : d.via !== mod.name ? t('dep.via', { name: d.via }) : '' })),
+            )}
+          {orphans.length > 0 && group(t('dep.orphans'), t('dep.orphansHint'), orphans.map((o) => ({ id: o.id, name: o.name })))}
+        </>
+      }
+      confirmLabel={extra.length ? t('dep.go', { n: extra.length + 1 }) : t('detail.confirm.uninstall.go')}
+      danger
+      onCancel={onCancel}
+      onConfirm={() => onConfirm(extra)}
+    />
   );
 }
 

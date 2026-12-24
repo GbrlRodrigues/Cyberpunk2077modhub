@@ -34,6 +34,7 @@ const MIME = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml',
 };
 let win = null;
+const STEAM_ID = '1091500';
 
 // Pasta de dados fixa: a mesma rodando pelo npm ou pelo instalador .exe,
 // para nunca perder a lista de mods e as configurações.
@@ -45,6 +46,8 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 // Com o jogo usando toda a placa de vídeo, o processo gráfico do app pode cair
 // várias vezes. Sem isto, o Chromium desiste e encerra o ModHub inteiro.
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
+const SOFTWARE = process.argv.includes('--software');
+if (SOFTWARE) app.disableHardwareAcceleration();
 app.on('second-instance', (_e, argv) => {
   // Links que uma coleção estava esperando entram sem tirar o navegador da frente.
   const links = argv.filter(Nxm.isNxm).filter((l) => !takenByCollection(l));
@@ -245,6 +248,12 @@ function updateActivity(id, patch) {
 
 /** Opcionais e extras da mesma página ficam com o nome do arquivo junto, para não parecerem repetidos. */
 function nameWithFile(info, mod) {
+  // Falhou só a parte dos requisitos: fica com a lista que já tinha e tenta de novo depois.
+  if (!info.requirements) {
+    const same = Number(info.modId) === Number(mod?.nexus?.modId);
+    info = { ...info, requirements: (same && mod.nexus.requirements) || [], dlc: (same && mod.nexus.dlc) || [] };
+    settings.reqsRead = 0;
+  }
   const f = mod?.nexusFile;
   return f?.name && f.category !== 'MAIN' && Number(info.modId) === Number(mod.nexus?.modId) ? { ...info, name: `${info.name}: ${f.name}` } : info;
 }
@@ -928,7 +937,9 @@ function registerIpc() {
     const exe = settings.exePath;
     if (!exe || !fs.existsSync(exe)) throw new Error('Executável do jogo não encontrado. Confira nas Configurações.');
     const args = settings.launchArgs.trim() ? settings.launchArgs.trim().split(/\s+/) : [];
-    spawn(exe, args, { cwd: path.dirname(exe), detached: true, stdio: 'ignore' }).unref();
+    // Cópia da Steam: com o ID do jogo, a Steam (se estiver aberta) reconhece que ele está rodando.
+    const steam = /[\\/]steamapps[\\/]common[\\/]/i.test(exe) ? { SteamAppId: STEAM_ID, SteamGameId: STEAM_ID } : {};
+    spawn(exe, args, { cwd: path.dirname(exe), detached: true, stdio: 'ignore', env: { ...process.env, ...steam } }).unref();
     settings.previousSession = settings.lastSession;
     settings.lastSession = new Date().toISOString();
     settings.crashNotice = null;
@@ -1030,9 +1041,15 @@ app.whenReady().then(async () => {
   await fs.promises.rm(path.join(dataDir(), 'downloads'), { recursive: true, force: true }).catch(() => {}); // sobras de um download interrompido
   registerIpc();
   const hidden = process.argv.includes('--tray');
-  note(`ModHub ${app.getVersion()} aberto${hidden ? ' com o Windows' : ''}`);
+  const returned = process.argv.includes('--returned');
+  pendingSession = await F.readJson(pendingFile(), null);
+  await fs.promises.rm(pendingFile(), { force: true }).catch(() => {});
+  note(`ModHub ${app.getVersion()} aberto${returned ? ' depois do jogo' : hidden ? ' na bandeja' : ''}${SOFTWARE ? ' (sem placa de vídeo)' : ''}`);
   if (settings.startWithWindows || hidden) showTray();
-  if (!hidden) createWindow();
+  if (returned) {
+    showWindow();
+    notifySession();
+  } else if (!hidden) createWindow();
   watch = new GameWatch({ isOpen: async () => (await gameRunning()) && !(await live.finished()), onClose: afterGame, log: note });
   watch.start();
   process.argv.filter(Nxm.isNxm).forEach(receiveNxm);
@@ -1043,6 +1060,9 @@ app.whenReady().then(async () => {
 });
 
 // ---------- verificações ao abrir ----------
+
+// Aumentar este número faz o app reler os requisitos de todos os mods ao abrir.
+const REQS_VERSION = 1;
 
 async function checkUpdates() {
   const mods = (await manager.listMods()).filter((m) => m.nexus?.modId && m.nexus?.status === 'ok');
@@ -1063,7 +1083,11 @@ async function checkUpdates() {
     });
   }
   settings.lastUpdateCheck = new Date().toISOString();
+  settings.reqsError = nexus.reqsError || null;
+  settings.reqsRead = nexus.reqsError ? 0 : REQS_VERSION;
+  if (nexus.reqsError) note(`requisitos do Nexus: ${nexus.reqsError}`);
   await saveSettings();
+  send('settings:changed', { ...settings });
   notifyMods();
   return { checked: mods.length, available };
 }
@@ -1096,7 +1120,7 @@ async function startupChecks() {
   await checkCrash();
   send('settings:changed', { ...settings });
   // Atualizações de mods: no máximo a cada 12 h
-  if (settings.apiKey && (!settings.lastUpdateCheck || Date.now() - new Date(settings.lastUpdateCheck).getTime() > 12 * 3600_000)) {
+  if (settings.apiKey && (settings.reqsRead !== REQS_VERSION || !settings.lastUpdateCheck || Date.now() - new Date(settings.lastUpdateCheck).getTime() > 12 * 3600_000)) {
     checkUpdates().catch(() => {});
   }
 }
@@ -1158,16 +1182,53 @@ app.on('window-all-closed', () => {
   if (!tray) app.quit();
 });
 app.on('before-quit', () => note('app encerrado'));
-app.on('child-process-gone', (_e, d) => note(`processo ${d.type} caiu: ${d.reason} (${d.exitCode})`));
+app.on('child-process-gone', (_e, d) => {
+  note(`processo ${d.type} caiu: ${d.reason} (${d.exitCode})`);
+  if (d.type !== 'GPU') return;
+  gpuFalls++;
+  // Caindo sem parar fora do jogo, a janela ficaria preta: volta desenhando sem a placa de vídeo.
+  if (gpuFalls >= 3 && !watch?.playing && !SOFTWARE && win && !win.isDestroyed()) restart(['--returned', '--software']);
+});
 
 // ---------- bandeja e volta depois do jogo ----------
 //
 // Com "fechar ao abrir o jogo", a janela é destruída (libera a memória dela) e
-// fica só este processo leve com um ícone na bandeja. Quando o jogo fecha, a
-// janela volta já com o resumo da sessão. session.log conta o que aconteceu.
+// fica só este processo leve com um ícone na bandeja. Quando o jogo fecha, o
+// app reinicia e abre já com o resumo da sessão. session.log conta o que aconteceu.
 
 let tray = null;
 let watch = null;
+let gpuFalls = 0;
+let restarting = false;
+const pendingFile = () => path.join(dataDir(), 'pending-session.json');
+const working = () => activity.some((a) => !['concluido', 'erro', 'cancelado', 'aguardando'].includes(a.status)) || !!collections?.run;
+/** Esperando uma resposta sua: reiniciar perderia a pergunta. */
+const asking = () => activity.some((a) => a.status === 'aguardando') || !!collections?.run?.waiting;
+
+/**
+ * Reinicia o app inteiro. Depois de horas de jogo, o processo que desenha a
+ * janela pode ficar inutilizado e uma janela nova nele sai preta; só um
+ * processo novo garante a tela certa. A sessão pendente vai junto num arquivo.
+ */
+async function restart(args) {
+  if (restarting) return;
+  restarting = true;
+  if (pendingSession) await F.writeJson(pendingFile(), pendingSession).catch(() => {});
+  await saveSettings().catch(() => {});
+  note(`reiniciando o app (${args.join(' ')})`);
+  app.relaunch({ args: [...(app.isPackaged ? [] : [app.getAppPath()]), ...args] });
+  app.exit(0);
+}
+
+function notifySession() {
+  if (!pendingSession || !Notification.isSupported()) return;
+  const min = Math.round(pendingSession.played / 60);
+  const time = min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`;
+  const en = settings.language === 'en';
+  const n = new Notification({ title: en ? `Session over: ${time}` : `Sessão encerrada: ${time}`, body: en ? 'Your review is ready in ModHub.' : 'O review está pronto no ModHub.', silent: true });
+  n.on('click', showWindow);
+  n.show();
+}
 const note = diary(path.join(app.getPath('userData'), 'session.log'));
 
 function showWindow() {
@@ -1204,20 +1265,25 @@ function hideToTray() {
 async function afterGame() {
   await collectSessions().catch((err) => note(`resumo: ${err.message}`));
   note(pendingSession ? `resumo pronto: ${Math.round(pendingSession.played / 60)} min` : 'sem resumo desta sessão');
-  if (settings.reopenAfterGame) {
+  const open = win && !win.isDestroyed();
+  // Uma instalação ou download em andamento não pode ser cortado: espera terminar.
+  let waited = 0;
+  while (working() && !asking() && waited++ < 360) await new Promise((r) => setTimeout(r, 5000));
+  if (waited && (await watch.isOpen())) return; // o jogo foi aberto de novo enquanto esperava
+  if (!open || gpuFalls) {
+    const show = open || settings.reopenAfterGame;
+    if (!working() && !asking()) return restart(show ? ['--returned'] : ['--tray']);
+    if (show) {
+      showWindow();
+      notifySession();
+      if (!settings.startWithWindows) {
+        tray?.destroy();
+        tray = null;
+      }
+    }
+  } else if (settings.reopenAfterGame) {
     showWindow();
-    note('janela aberta');
-    if (!settings.startWithWindows) {
-      tray?.destroy();
-      tray = null;
-    }
-    if (pendingSession && Notification.isSupported()) {
-      const min = Math.round(pendingSession.played / 60);
-      const time = min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`;
-      const n = new Notification({ title: settings.language === 'en' ? `Session over: ${time}` : `Sessão encerrada: ${time}`, body: settings.language === 'en' ? 'Your review is ready in ModHub.' : 'O review está pronto no ModHub.', silent: true });
-      n.on('click', showWindow);
-      n.show();
-    }
+    notifySession();
   }
   await checkCrash().catch(() => {});
   send('settings:changed', { ...settings });

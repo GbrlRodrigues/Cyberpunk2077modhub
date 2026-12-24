@@ -10,7 +10,7 @@ export default function ModsPage({ mods, onOpen, notify, gameReady, requirements
   const t = useT();
   const [checking, setChecking] = useState(false);
   const updates = mods.filter((m) => m.updateInfo?.available).length;
-  const withMissing = mods.filter((m) => m.enabled && (requirements[m.id] || []).some((r) => !r.ok)).length;
+  const withMissing = mods.filter((m) => m.enabled && (requirements[m.id] || []).some((r) => r.ok === false && !r.optional)).length;
   const checkUpdates = async () => {
     setChecking(true);
     try {
@@ -42,7 +42,7 @@ export default function ModsPage({ mods, onOpen, notify, gameReady, requirements
       if (status === 'ativos' && !m.enabled) return false;
       if (status === 'desligados' && m.enabled) return false;
       if (status === 'atualizacao' && !m.updateInfo?.available) return false;
-      if (status === 'requisitos' && !(requirements[m.id] || []).some((r) => !r.ok)) return false;
+      if (status === 'requisitos' && !(requirements[m.id] || []).some((r) => r.ok === false && !r.optional)) return false;
       return true;
     });
     const byName = (a, b) => (a.nexus?.name || a.name).localeCompare(b.nexus?.name || b.name, t.locale);
@@ -143,7 +143,7 @@ export default function ModsPage({ mods, onOpen, notify, gameReady, requirements
       ) : (
         <div className="grid">
           {visible.map((m, i) => (
-            <ModCard key={m.id} mod={m} index={i} onClick={() => onOpen(m.id)} missing={m.enabled && (requirements[m.id] || []).some((r) => !r.ok)} />
+            <ModCard key={m.id} mod={m} index={i} onClick={() => onOpen(m.id)} missing={m.enabled && (requirements[m.id] || []).some((r) => r.ok === false && !r.optional)} />
           ))}
           {visible.length === 0 && <div className="muted no-results">{t('mods.noResults')}</div>}
         </div>

@@ -8,15 +8,20 @@ const API = process.env.MODHUB_TEST_API || 'https://api.nexusmods.com/v1'; // a 
 const GRAPHQL = process.env.MODHUB_TEST_API ? `${API}/graphql` : 'https://api.nexusmods.com/v2/graphql';
 const MAX_GALLERY = 12;
 
-const MODS_QUERY = `query ModHubMods($ids: [CompositeDomainWithIdInput!]!) {
-  legacyModsByDomain(ids: $ids, count: 100) {
+// O Nexus recusa consultas com complexidade acima de 10.000, e ela cresce com
+// (mods pedidos × requisitos por mod). Por isso os dois limites são explícitos e
+// pequenos: sem eles, até a consulta de um mod só era recusada.
+const BATCH = 20;
+const MAX_REQS = 30;
+const MODS_QUERY = (count) => `query ModHubMods($ids: [CompositeDomainWithIdInput!]!) {
+  legacyModsByDomain(ids: $ids, count: ${count}) {
     nodes {
       modId
       name
       version
       updatedAt
       modRequirements {
-        nexusRequirements { nodes { modId modName url externalRequirement notes } }
+        nexusRequirements(count: ${MAX_REQS}) { nodes { modId modName url externalRequirement notes } }
         dlcRequirements { gameExpansion { name } notes }
       }
     }
@@ -107,17 +112,26 @@ class NexusClient {
     const key = this.getApiKey();
     if (!key) throw new Error('Chave da API do Nexus não configurada.');
     const out = new Map();
-    for (let i = 0; i < modIds.length; i += 50) {
-      const ids = modIds.slice(i, i + 50).map((modId) => ({ gameDomain: GAME, modId: Number(modId) }));
+    let size = BATCH;
+    for (let i = 0; i < modIds.length; ) {
+      const ids = modIds.slice(i, i + size).map((modId) => ({ gameDomain: GAME, modId: Number(modId) }));
       const res = await fetch(GRAPHQL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: key, 'Application-Name': APP_NAME, 'Application-Version': APP_VERSION },
-        body: JSON.stringify({ query: MODS_QUERY, variables: { ids } }),
+        body: JSON.stringify({ query: MODS_QUERY(ids.length), variables: { ids } }),
       });
       if (!res.ok) throw new Error(`Nexus respondeu ${res.status}.`);
       const json = await res.json();
-      if (json.errors?.length && !json.data) throw new Error(json.errors[0].message);
-      for (const n of json.data?.legacyModsByDomain?.nodes || []) out.set(Number(n.modId), n);
+      if (!json.data?.legacyModsByDomain) {
+        const message = json.errors?.[0]?.message || 'resposta vazia';
+        if (/complexity/i.test(message) && ids.length > 1) {
+          size = Math.ceil(ids.length / 2);
+          continue;
+        }
+        throw new Error(message);
+      }
+      for (const n of json.data.legacyModsByDomain.nodes || []) out.set(Number(n.modId), n);
+      i += ids.length;
     }
     return out;
   }
@@ -140,10 +154,12 @@ class NexusClient {
    */
   async checkUpdates(modIds) {
     let nodes;
+    this.reqsError = null;
     try {
       nodes = await this.graphqlMods(modIds);
     } catch (err) {
-      // Plano B: API antiga, um por um (só para poucos mods, por causa do limite).
+      // Plano B: API antiga, um por um (só para poucos mods, por causa do limite). Ela não tem requisitos.
+      this.reqsError = err.message;
       if (modIds.length > 40) throw err;
       nodes = new Map();
       for (const id of modIds) {
@@ -269,12 +285,13 @@ class NexusClient {
     }
 
     // Requisitos pela API nova (se falhar, segue sem eles).
-    let reqs = { requirements: [], dlc: [] };
+    let reqs = { requirements: null, dlc: null };
     try {
       const nodes = await this.graphqlMods([mod.mod_id]);
-      reqs = NexusClient.requirementsFrom(nodes.get(Number(mod.mod_id)));
-    } catch {
-      /* sem requisitos do Nexus */
+      const node = nodes.get(Number(mod.mod_id));
+      if (node?.modRequirements) reqs = NexusClient.requirementsFrom(node);
+    } catch (err) {
+      this.reqsError = err.message;
     }
 
     return {

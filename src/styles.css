@@ -395,6 +395,15 @@ input[type='range'] { padding: 0; accent-color: var(--accent); flex: 1; max-widt
 .req.ok .req-icon { background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--ok); }
 .req.missing .req-icon { background: var(--accent); color: var(--accent-ink); }
 .req-name { font-weight: 600; }
+.req.info .req-icon { background: color-mix(in srgb, var(--muted) 22%, transparent); color: var(--muted); }
+.dep-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.rel-group { margin-top: 16px; }
+.rel-group p { margin: 2px 0 6px; }
+.rel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.rel-rows { max-height: 190px; overflow-y: auto; display: grid; gap: 2px; }
+.rel-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; cursor: pointer; }
+.rel-row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.rel-row input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
 
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .gallery-item { padding: 0; border: 0; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 10; background: var(--card-top); }
