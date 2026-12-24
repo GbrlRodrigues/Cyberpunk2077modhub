@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('modhub', {
     remove: (slug, opts) => call('collections:remove', slug, opts),
     onUpdate: (fn) => on('collections:update', fn),
   },
+  startWithWindows: (on) => call('app:startWithWindows', on),
   nxm: {
     status: () => call('nxm:status'),
     set: (on) => call('nxm:set', on),
@@ -112,6 +113,7 @@ contextBridge.exposeInMainWorld('modhub', {
   sessions: {
     list: () => call('sessions:list'),
     pending: () => call('sessions:pending'),
+    review: (id) => call('sessions:review', id),
     onNew: (fn) => on('session:new', fn),
   },
   tex: {

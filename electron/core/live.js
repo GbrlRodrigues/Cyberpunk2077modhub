@@ -19,6 +19,7 @@ const ACTIONS = {
   money: { a: whole(1, 100_000_000) },
   heal: {},
   ammo: {},
+  cheat: { s: (v) => ['ammo', 'ram', 'stamina', 'heals', 'grenades', 'cyberware'].includes(v), a: (v) => v === 0 || v === 1 },
   god: { a: (v) => v === 0 || v === 1 },
   wanted: {},
   level: { a: whole(1, 60) },
@@ -106,6 +107,22 @@ class Live {
     return F.readJson(this.sessionsFile, []);
   }
 
+  /**
+   * O jogo avisou que estava fechando e parou de responder há um tempo? O
+   * processo do Cyberpunk às vezes fica preso no Windows depois de fechar.
+   */
+  async finished(quiet = 15_000) {
+    const dir = this.dir();
+    if (!dir) return false;
+    const st = await fsp.stat(path.join(dir, 'state.json')).catch(() => null);
+    if (!st || Date.now() - st.mtimeMs < quiet) return false;
+    for (const f of (await fsp.readdir(dir).catch(() => [])).filter((x) => /^session-\d+\.json$/.test(x))) {
+      const s = await F.readJson(path.join(dir, f), null);
+      if (s?.ended && (await fsp.stat(path.join(dir, f))).mtimeMs >= st.mtimeMs - 5000) return true;
+    }
+    return false;
+  }
+
   /** Guarda as sessões que terminaram. Devolve só as novas. */
   importSessions() {
     this.importing = this.importing.then(() => this.importNow()).catch(() => []);
@@ -125,7 +142,10 @@ class Live {
       if (Date.now() - st.mtimeMs < FRESH) continue;
       const s = await F.readJson(file, null);
       // Menos de um minuto jogando não vira resumo.
-      if (s && s.played >= 60 && !all.some((x) => x.id === s.id)) {
+      // A mesma sessão mais completa troca a que foi guardada pela metade.
+      const old = all.findIndex((x) => x.id === s?.id);
+      if (s && s.played >= 60 && (old < 0 || s.played > all[old].played)) {
+        if (old >= 0) all.splice(old, 1);
         fresh.push({ ...s, districts: s.districts || {}, end: st.mtime.toISOString(), start: new Date(st.mtimeMs - s.elapsed * 1000).toISOString() });
       }
       if (s) await fsp.rm(file, { force: true });

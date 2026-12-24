@@ -4,7 +4,7 @@ Gerenciador de mods para Cyberpunk 2077, no estilo do Content Manager do Assetto
 Instala mods a partir de `.zip`, `.7z`, `.rar` ou pasta, liga e desliga sem apagar,
 desinstala sem deixar lixo e mostra tudo num grid com capa e categoria do Nexus Mods.
 
-> **Status:** v0.8. Veja o [roteiro](#roteiro) para o que vem a seguir.
+> **Status:** v0.9. Veja o [roteiro](#roteiro) para o que vem a seguir.
 
 ## Instalação
 
@@ -136,8 +136,13 @@ O Companion (mod de CET) recebe pedidos do app por arquivo e executa no jogo: ho
 comandos dos mods. O mesmo menu aparece na janela ModHub do CET. Ao fechar o jogo, o app mostra
 o resumo da sessão.
 
-Com "Fechar o ModHub ao iniciar o jogo" ligado, a janela é fechada de verdade durante o jogo e
-fica só um ícone na bandeja. Quando o jogo fecha, o app volta já com o resumo (dá para desligar).
+**Review da sessão:** quando o jogo fecha, o app aparece com FPS médio e por minuto, piores quedas,
+missões concluídas, inimigos (armas, hacks, facções), lugares, deslocamento, dinheiro, níveis, recordes e
+o que mudou nos mods. Funciona também com o jogo aberto pela Steam, desde que o ModHub esteja aberto (há
+a opção de abrir com o Windows, escondido). `session.log`, na pasta de dados, conta o que o vigia viu.
+
+**Sem acabar:** munição de reserva, RAM, vigor, curas, granadas e cyberware (Sandevistan, Berserk,
+camuflagem), ligados pelo app ou pelo menu do CET. Nada fica gravado no save.
 
 ### Criar mod de textura
 Mostra as imagens do jogo (contatos, anúncios, TV, placas, pichações, telas de carregamento...)
@@ -202,6 +207,8 @@ electron/
     collections.js   coleções do Nexus
     fomod.js         instaladores com opções
     nxm.js           links nxm:// e download de arquivos
+    gameWatch.js     percebe o jogo abrir e fechar
+    sessionReview.js review da sessão
     live.js          mod menu e sessões (conversa com o Companion)
     graphics.js      edição do UserSettings.json do jogo
     texmaker.js      criador de mods de textura (WolvenKit)
@@ -230,6 +237,7 @@ tests/               testes do núcleo com uma pasta de jogo falsa
 - [x] Instalador `.exe` com atualização automática
 - [x] Baixar e instalar pelo botão "Mod Manager Download" do Nexus
 - [x] Coleções do Nexus
+- [x] Review completo da sessão; munição, RAM e afins sem acabar
 - [ ] Escolher as opções de instaladores FOMOD em mods avulsos
 - [ ] Anúncios em vídeo e animados no criador de texturas
 - [ ] Atalhos do CET lidos do próprio jogo

@@ -13,7 +13,8 @@ import SavesPage from './pages/SavesPage.jsx';
 import CollectionsPage from './pages/CollectionsPage.jsx';
 import TexturesPage from './pages/TexturesPage.jsx';
 import GraphicsPage from './pages/GraphicsPage.jsx';
-import LivePage, { SessionSummary } from './pages/LivePage.jsx';
+import LivePage from './pages/LivePage.jsx';
+import SessionReview from './pages/SessionReview.jsx';
 import { formatDate } from './api.js';
 
 const FINISHED = ['concluido', 'erro', 'cancelado'];
@@ -281,7 +282,8 @@ export default function App() {
         )}
 
         {summary && (
-          <SessionSummary
+          <SessionReview
+            notify={notify}
             session={summary}
             onClose={() => setSummary(null)}
             onHistory={() => {

@@ -1,7 +1,7 @@
 // Processo principal do Electron: janela, configurações, fila de instalação
 // e ponte entre a interface (React) e o núcleo.
 if (require('electron').app.isPackaged) delete process.env.MODHUB_TEST_API;
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Tray, Menu, nativeImage, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, execFile } = require('child_process');
@@ -24,6 +24,8 @@ const { Live } = require('./core/live');
 const A = require('./core/archive');
 const { TexMaker } = require('./core/texmaker');
 const Nxm = require('./core/nxm');
+const { GameWatch, diary } = require('./core/gameWatch');
+const { review } = require('./core/sessionReview');
 const { Collections, parseCollectionUrl } = require('./core/collections');
 
 const DEV = process.env.MODHUB_DEV === '1';
@@ -40,6 +42,9 @@ app.setAppUserModelId('com.gbrlrodrigues.cp2077modhub');
 
 // Um ModHub por vez: abrir de novo só traz de volta o que já está rodando.
 if (!app.requestSingleInstanceLock()) app.exit(0);
+// Com o jogo usando toda a placa de vídeo, o processo gráfico do app pode cair
+// várias vezes. Sem isto, o Chromium desiste e encerra o ModHub inteiro.
+app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
 app.on('second-instance', (_e, argv) => {
   // Links que uma coleção estava esperando entram sem tirar o navegador da frente.
   const links = argv.filter(Nxm.isNxm).filter((l) => !takenByCollection(l));
@@ -58,6 +63,7 @@ const DEFAULT_SETTINGS = {
   apiKey: '',
   launchArgs: '',
   closeOnLaunch: false,
+  startWithWindows: false, // abre escondido, só com o ícone na bandeja
   reopenAfterGame: true, // com closeOnLaunch: volta com o resumo quando o jogo fecha
   language: 'pt-BR',
   lastSession: null,
@@ -110,6 +116,7 @@ const OVERLAY_LABELS = {
     search: 'Buscar', run: 'Executar', empty: 'Nenhum comando salvo ainda. Adicione na aba Comandos de cada mod no ModHub.',
     tabMenu: 'Mod menu', tabCommands: 'Comandos', time: 'Hora', weather: 'Clima', speed: 'Velocidade do tempo', apply: 'Aplicar', reset: 'Automático',
     money: 'Dinheiro', give: 'Adicionar', heal: 'Curar', ammo: 'Munição', wanted: 'Limpar procura', godon: 'Ligar modo deus', godoff: 'Desligar modo deus',
+    locks: 'Sem acabar', lock_ammo: 'Munição', lock_ram: 'RAM', lock_stamina: 'Vigor', lock_heals: 'Curas', lock_grenades: 'Granadas', lock_cyberware: 'Sandevistan e afins',
     car: 'Chamar carro', bike: 'Chamar moto', nosave: 'Carregue um save primeiro.', codeware: 'O clima precisa do mod Codeware.',
     '24h_weather_sunny': 'Sol', '24h_weather_light_clouds': 'Poucas nuvens', '24h_weather_cloudy': 'Nublado', '24h_weather_heavy_clouds': 'Muito nublado',
     '24h_weather_fog': 'Neblina', '24h_weather_rain': 'Chuva', '24h_weather_toxic_rain': 'Chuva tóxica', '24h_weather_pollution': 'Poluição',
@@ -119,6 +126,7 @@ const OVERLAY_LABELS = {
     search: 'Search', run: 'Run', empty: "No commands saved yet. Add them in each mod's Commands tab in ModHub.",
     tabMenu: 'Mod menu', tabCommands: 'Commands', time: 'Time', weather: 'Weather', speed: 'Time speed', apply: 'Apply', reset: 'Automatic',
     money: 'Money', give: 'Add', heal: 'Heal', ammo: 'Ammo', wanted: 'Clear wanted', godon: 'Enable god mode', godoff: 'Disable god mode',
+    locks: 'Never run out', lock_ammo: 'Ammo', lock_ram: 'RAM', lock_stamina: 'Stamina', lock_heals: 'Healing', lock_grenades: 'Grenades', lock_cyberware: 'Sandevistan etc.',
     car: 'Call car', bike: 'Call bike', nosave: 'Load a save first.', codeware: 'Weather needs the Codeware mod.',
     '24h_weather_sunny': 'Sunny', '24h_weather_light_clouds': 'Light clouds', '24h_weather_cloudy': 'Cloudy', '24h_weather_heavy_clouds': 'Heavy clouds',
     '24h_weather_fog': 'Fog', '24h_weather_rain': 'Rain', '24h_weather_toxic_rain': 'Toxic rain', '24h_weather_pollution': 'Pollution',
@@ -144,6 +152,8 @@ function syncCompanion() {
 
 /** Guarda sessões terminadas e avisa a interface para mostrar o resumo. */
 async function collectSessions() {
+  // Tela de carregamento longa não é jogo fechado: guardar agora cortaria a sessão no meio.
+  if (watch?.playing || ((await gameRunning().catch(() => false)) && !(await live.finished()))) return;
   const fresh = await live.importSessions();
   if (!fresh.length) return;
   // Fica guardada até a interface buscar: a janela pode estar fechada ou ainda abrindo.
@@ -155,20 +165,25 @@ let pendingSession = null;
 /** O Windows não deixa abrir para escrita um .exe que está rodando. */
 async function gameRunning() {
   if ((await live.state()).running) return true;
-  if (!settings.exePath) return false;
+  // O executável configurado pode ser um launcher: confere também o do jogo.
+  const real = settings.gameDir && path.join(settings.gameDir, 'bin', 'x64', 'Cyberpunk2077.exe');
+  for (const exe of new Set([real, settings.exePath].filter(Boolean).map((p) => path.normalize(p)))) if (await exeRunning(exe)) return true;
+  return false;
+}
+async function exeRunning(exe) {
   try {
-    const fh = await fs.promises.open(settings.exePath, 'r+');
+    const fh = await fs.promises.open(exe, 'r+');
     await fh.close();
     return false;
   } catch (err) {
     if (['EBUSY', 'ETXTBSY'].includes(err.code)) return true;
     // Pasta protegida (ex.: Arquivos de Programas): não dá para saber pelo arquivo.
-    return ['EPERM', 'EACCES'].includes(err.code) && process.platform === 'win32' ? inTaskList(path.basename(settings.exePath)) : false;
+    return ['EPERM', 'EACCES'].includes(err.code) && process.platform === 'win32' ? inTaskList(path.basename(exe)) : false;
   }
 }
 const inTaskList = (exe) =>
   new Promise((resolve) => {
-    execFile('tasklist.exe', ['/NH', '/FI', `IMAGENAME eq ${exe}`], { windowsHide: true }, (err, out) => resolve(!err && out.toLowerCase().includes(exe.toLowerCase().slice(0, 25))));
+    execFile('tasklist.exe', ['/NH', '/FI', `IMAGENAME eq ${exe}`], { windowsHide: true, timeout: 10_000 }, (err, out) => resolve(!err && out.toLowerCase().includes(exe.toLowerCase().slice(0, 25))));
   });
 
 const graphicsFile = () => Graphics.defaultFile();
@@ -646,6 +661,23 @@ function registerIpc() {
     pendingSession = null;
     return s;
   });
+  handle('sessions:review', async (id) => {
+    const all = await live.sessions();
+    const s = all.find((x) => x.id === id);
+    if (!s) throw new Error('Sessão não encontrada.');
+    return review(s, all, history);
+  });
+  handle('app:startWithWindows', async (on) => {
+    settings.startWithWindows = !!on;
+    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!on, args: ['--tray'] });
+    if (on) showTray();
+    else {
+      tray?.destroy();
+      tray = null;
+    }
+    await saveSettings();
+    return { ...settings };
+  });
   handle('sessions:list', async () => {
     await collectSessions();
     return live.sessions();
@@ -902,7 +934,7 @@ function registerIpc() {
     settings.crashNotice = null;
     await saveSettings();
     if (settings.closeOnLaunch) {
-      setTimeout(() => (settings.reopenAfterGame ? waitForGame() : app.quit()), 1500);
+      setTimeout(() => (settings.reopenAfterGame || settings.startWithWindows ? hideToTray() : app.quit()), 1500);
     }
     return settings.lastSession;
   });
@@ -960,7 +992,7 @@ app.whenReady().then(async () => {
       if (v.running) collectionWasRunning = v.slug;
       else if (collectionWasRunning === v.slug) {
         collectionWasRunning = null;
-        if (v.status === 'pronta' && !waiting) showWindow();
+        if (v.status === 'pronta' && !watch?.playing) showWindow();
       }
     },
   });
@@ -997,10 +1029,17 @@ app.whenReady().then(async () => {
 
   await fs.promises.rm(path.join(dataDir(), 'downloads'), { recursive: true, force: true }).catch(() => {}); // sobras de um download interrompido
   registerIpc();
-  createWindow();
+  const hidden = process.argv.includes('--tray');
+  note(`ModHub ${app.getVersion()} aberto${hidden ? ' com o Windows' : ''}`);
+  if (settings.startWithWindows || hidden) showTray();
+  if (!hidden) createWindow();
+  watch = new GameWatch({ isOpen: async () => (await gameRunning()) && !(await live.finished()), onClose: afterGame, log: note });
+  watch.start();
   process.argv.filter(Nxm.isNxm).forEach(receiveNxm);
   setupUpdater();
-  win.webContents.once('did-finish-load', () => startupChecks().catch(() => {}));
+  const begin = () => startupChecks().catch(() => {});
+  if (hidden) begin();
+  else win.webContents.once('did-finish-load', begin);
 });
 
 // ---------- verificações ao abrir ----------
@@ -1116,65 +1155,70 @@ function setupUpdater() {
 }
 
 app.on('window-all-closed', () => {
-  if (!waiting) app.quit();
+  if (!tray) app.quit();
 });
+app.on('before-quit', () => note('app encerrado'));
+app.on('child-process-gone', (_e, d) => note(`processo ${d.type} caiu: ${d.reason} (${d.exitCode})`));
 
-// ---------- esperar o jogo fechar ----------
+// ---------- bandeja e volta depois do jogo ----------
 //
 // Com "fechar ao abrir o jogo", a janela é destruída (libera a memória dela) e
 // fica só este processo leve com um ícone na bandeja. Quando o jogo fecha, a
-// janela volta já com o resumo da sessão.
+// janela volta já com o resumo da sessão. session.log conta o que aconteceu.
 
-let waiting = null; // { seen, misses }
 let tray = null;
+let watch = null;
+const note = diary(path.join(app.getPath('userData'), 'session.log'));
 
 function showWindow() {
   if (!win || win.isDestroyed()) createWindow();
   if (win.isMinimized()) win.restore();
   win.show();
+  // O Windows costuma deixar atrás das outras uma janela que se abre sozinha.
+  win.setAlwaysOnTop(true);
   win.focus();
+  win.setAlwaysOnTop(false);
 }
 
-function waitForGame() {
+function showTray() {
   const en = settings.language === 'en';
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '..', 'build', 'icon.png')).resize({ width: 16, height: 16 }));
     tray.on('click', showWindow);
   }
-  tray.setToolTip(en ? 'ModHub: waiting for the game to close' : 'ModHub: esperando o jogo fechar');
+  tray.setToolTip('Cyberpunk 2077 ModHub');
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: en ? 'Open ModHub' : 'Abrir o ModHub', click: showWindow },
       { label: en ? 'Quit' : 'Sair', click: () => app.quit() },
     ]),
   );
-  const already = !!waiting;
-  waiting = { seen: false, misses: 0 };
-  if (win && !win.isDestroyed()) win.destroy();
-  if (!already) pollGame();
 }
 
-async function pollGame() {
-  while (waiting) {
-    await new Promise((r) => setTimeout(r, 3000));
-    if (await gameRunning().catch(() => false)) {
-      waiting.seen = true;
-      waiting.misses = 0;
-      continue;
-    }
-    // A Steam pode abrir o jogo, fechar e abrir de novo: só vale depois de 3 "não" seguidos.
-    // Se o jogo nunca apareceu (não abriu, ou a pasta não deixa saber), fica só na bandeja.
-    if (!waiting.seen || ++waiting.misses < 3) continue;
-    await afterGame();
-  }
+function hideToTray() {
+  note('janela fechada, esperando na bandeja');
+  showTray();
+  if (win && !win.isDestroyed()) win.destroy();
 }
 
 async function afterGame() {
-  waiting = null;
-  await collectSessions().catch(() => {});
-  showWindow();
-  tray?.destroy();
-  tray = null;
+  await collectSessions().catch((err) => note(`resumo: ${err.message}`));
+  note(pendingSession ? `resumo pronto: ${Math.round(pendingSession.played / 60)} min` : 'sem resumo desta sessão');
+  if (settings.reopenAfterGame) {
+    showWindow();
+    note('janela aberta');
+    if (!settings.startWithWindows) {
+      tray?.destroy();
+      tray = null;
+    }
+    if (pendingSession && Notification.isSupported()) {
+      const min = Math.round(pendingSession.played / 60);
+      const time = min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`;
+      const n = new Notification({ title: settings.language === 'en' ? `Session over: ${time}` : `Sessão encerrada: ${time}`, body: settings.language === 'en' ? 'Your review is ready in ModHub.' : 'O review está pronto no ModHub.', silent: true });
+      n.on('click', showWindow);
+      n.show();
+    }
+  }
   await checkCrash().catch(() => {});
   send('settings:changed', { ...settings });
 }

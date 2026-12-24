@@ -1,5 +1,19 @@
 // Dados de exemplo para ver a interface no navegador (sem Electron).
-const mockSession = (now) => ({ id: 1, start: new Date(now - 1.1e7).toISOString(), end: new Date(now - 1e6).toISOString(), played: 9600, earned: 48000, spent: 12500, levels: 1, creds: 2, districts: { Watson: 5200, Westbrook: 2900, Pacifica: 1500 } });
+const mockSession = (now) => {
+  const minutes = Array.from({ length: 247 }, (_, i) => {
+    const d = i < 90 ? 'Watson' : i < 170 ? 'Westbrook' : i < 210 ? 'Dogtown' : 'Santo Domingo';
+    const f = (d === 'Dogtown' ? 58 : 76) + Math.sin(i / 7) * 5 + Math.sin(i * 2.3) * 3;
+    return { t: (i + 1) * 60, f, l: f - 14, k: i % 17 < 4 ? 3 : 0, d };
+  });
+  return {
+    id: 1, v: 2, start: new Date(now - 1.62e7).toISOString(), end: new Date(now - 1e6).toISOString(), elapsed: 15200, played: 14820, menu: 1900, earned: 148200, spent: 62500, levels: 3, creds: 4, level: 38, streetCred: 46,
+    districts: { Watson: 5400, Westbrook: 4800, Dogtown: 2400, 'Santo Domingo': 2220 }, fps: 73.4, fpsLow: 48.2, minutes, deaths: 3, kills: 187, headshots: 104, nonlethal: 22, bosses: 1,
+    ways: { gun: 121, hack: 41, melee: 19, explosion: 6 }, weapons: { Skippy: 64, 'Erata': 31, 'Byakko': 19, 'Overture': 14, 'Comrade\'s Hammer': 12 }, factions: { Maelstrom: 58, 'Tyger Claws': 49, Barghest: 37, 'Arasaka': 24, NCPD: 11 },
+    foot: 11800, drive: 64200, driveTime: 3900, topSpeed: 61, vehicles: { 'Quadra Turbo-R V-Tech': 2500, 'Yaiba Kusanagi CT-3X': 1100, 'Thorton Colby CX410': 300 },
+    quests: [['Automatic Love', 'MainQuest', 2400], ['Riders on the Storm', 'SideQuest', 6100], ['Gig: Olive Branch', 'StreetStory', 8300], ['Cyberpsycho Sighting: Ticket to the Major Leagues', 'CyberPsycho', 10900], ['Dog Eat Dog', 'MainQuest', 12600]].map(([n, k, t], i) => ({ h: String(i), n, k, t })),
+    events: [{ t: 1500, k: 'level', n: '36' }, { t: 5200, k: 'death' }, { t: 7000, k: 'level', n: '37' }, { t: 10700, k: 'death' }, { t: 11600, k: 'boss', n: 'Kurt Hansen' }, { t: 13200, k: 'level', n: '38' }], problems: {},
+  };
+};
 
 export function createMock() {
   const listeners = { mods: new Set(), activity: new Set() };
@@ -172,7 +186,7 @@ export function createMock() {
       addFonts: () => wait({ ...settings }),
       removeFont: (file) => wait((settings = { ...settings, customFonts: settings.customFonts.filter((f) => f.file !== file) })),
     },
-    app: { version: () => wait('0.8.0'), installUpdate: () => wait(), onUpdateReady: () => () => {}, checkUpdate: () => wait({ state: 'checking' }), updateStatus: () => wait({ state: window.__mockUpd || 'latest', version: '0.4.3', percent: 42, log: 'C:\\Users\\Gabriel\\AppData\\Roaming\\cyberpunk2077-modhub\\updater.log' }), onUpdateStatus: () => () => {} },
+    app: { version: () => wait('0.9.0'), installUpdate: () => wait(), onUpdateReady: () => () => {}, checkUpdate: () => wait({ state: 'checking' }), updateStatus: () => wait({ state: window.__mockUpd || 'latest', version: '0.4.3', percent: 42, log: 'C:\\Users\\Gabriel\\AppData\\Roaming\\cyberpunk2077-modhub\\updater.log' }), onUpdateStatus: () => () => {} },
     commands: {
       parse: () => wait({ hotkeys: [{ keys: 'F6', desc: 'Abrir catálogo' }], console: [{ code: 'Game.AddToInventory("Items.money", 5000)', desc: 'Dinheiro' }], notes: 'Requer CET 1.30' }),
       suggest: () => wait({ hotkeys: [{ keys: 'F5', desc: 'Abrir o menu de aparências' }], console: [] }),
@@ -246,13 +260,19 @@ export function createMock() {
       send: () => wait(true),
     },
     sessions: {
-      list: () => wait([mockSession(now)]),
+      list: () => wait([mockSession(now), { ...mockSession(now), id: 2, v: undefined, fps: undefined, minutes: undefined, quests: undefined, kills: undefined }]),
+      review: (id) => {
+        const s = mockSession(now);
+        if (id === 2) ['v', 'fps', 'minutes', 'quests', 'events', 'weapons', 'factions', 'ways'].forEach((k) => delete s[k]);
+        return wait({ session: s, title: id === 2 ? 'marathon' : 'sniper', records: id === 2 ? [] : ['played', 'kills', 'fps'], compare: { sessions: 6, fps: 66 }, mods: { count: 84, changes: { added: ['Preem Water', 'Night City Alive'], removed: ['Nova LUT'] } } });
+      },
       onNew: (f) => {
         if (window.__mockSummary) setTimeout(f, 300);
         return () => {};
       },
       pending: () => wait(window.__mockSummary ? mockSession(now) : null),
     },
+    startWithWindows: (on) => wait((settings = { ...settings, startWithWindows: on })),
     collections: mockCollections(wait),
     nxm: { status: () => wait({ on: !!window.__mockNxm, other: 'Vortex' }), set: (on) => ((window.__mockNxm = on), wait({ on, other: 'Vortex' })), pending: () => wait(false), onReceived: () => () => {} },
     tex: mockTex(wait),

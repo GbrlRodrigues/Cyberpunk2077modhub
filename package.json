@@ -1,6 +1,6 @@
 {
   "name": "cyberpunk2077-modhub",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Gerenciador de mods para Cyberpunk 2077",
   "main": "electron/main.js",
   "private": true,

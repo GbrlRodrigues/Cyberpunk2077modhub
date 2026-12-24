@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, formatDate, formatDuration } from '../api.js';
 import { useT } from '../i18n.js';
 import { Confirm } from '../components/ModDetail.jsx';
+import SessionReview from './SessionReview.jsx';
 
 const WEATHER = ['sunny', 'light_clouds', 'cloudy', 'heavy_clouds', 'fog', 'rain', 'toxic_rain', 'pollution', 'sandstorm'];
 
@@ -106,6 +107,7 @@ function ModMenu({ settings, setSettings, notify, mods, setPage }) {
               st.hour != null && `${String(st.hour).padStart(2, '0')}:${String(st.minute).padStart(2, '0')}`,
               st.district && (st.area && st.area !== st.district ? `${st.district}, ${st.area}` : st.district),
               st.level && t('sv.level', { n: st.level }),
+              st.fps > 0 && `${Math.round(st.fps)} FPS`,
               st.money != null && `€$ ${st.money.toLocaleString(t.locale)}`,
             ]
               .filter(Boolean)
@@ -148,6 +150,19 @@ function ModMenu({ settings, setSettings, notify, mods, setPage }) {
             <span className="knob" />
             {t('live.god')}
           </button>
+        </Row>
+        <Row label={t('live.locks')} hint={t('live.locksHint')}>
+          <div className="lock-grid">
+            {['ammo', 'ram', 'stamina', 'heals', 'grenades', 'cyberware'].map((k) => {
+              const on = !!st.cheats?.[k];
+              return (
+                <button key={k} className={`switch ${on ? 'on' : ''}`} disabled={!ready} onClick={() => send('cheat', { s: k, a: on ? 0 : 1 })}>
+                  <span className="knob" />
+                  {t(`live.lock.${k}`)}
+                </button>
+              );
+            })}
+          </div>
         </Row>
         <Row label={t('live.money')}>
           <input type="number" min="1" step="1000" value={money} onChange={(e) => setMoney(e.target.value)} aria-label={t('live.money')} />
@@ -242,6 +257,7 @@ function Row({ label, hint, children }) {
 function Sessions({ notify }) {
   const t = useT();
   const [list, setList] = useState(null);
+  const [open, setOpen] = useState(null);
   useEffect(() => {
     const load = () => api.sessions.list().then(setList).catch((e) => notify(t.server(e.message), 'error'));
     load();
@@ -265,10 +281,16 @@ function Sessions({ notify }) {
       </div>
       {list.map((s) => (
         <section key={s.id} className="settings-section">
-          <h3>{formatDate(s.start, t.locale, true)}</h3>
+          <div className="ses-head">
+            <h3>{formatDate(s.start, t.locale, true)}</h3>
+            <button className="ghost-btn small" onClick={() => setOpen(s)}>
+              {t('rev.open')}
+            </button>
+          </div>
           <SessionStats s={s} />
         </section>
       ))}
+      {open && <SessionReview session={open} onClose={() => setOpen(null)} notify={notify} />}
     </>
   );
 }
@@ -287,6 +309,9 @@ function SessionStats({ s }) {
     <>
       <div className="ses-stats">
         <Stat value={formatDuration(s.played)} label={t('ses.played')} />
+        {s.fps > 0 && <Stat value={Math.round(s.fps)} label={t('rev.avg')} />}
+        {s.v === 2 && <Stat value={(s.kills || 0).toLocaleString(t.locale)} label={t('rev.kills')} />}
+        {s.v === 2 && <Stat value={s.quests?.length || 0} label={t('rev.quests')} />}
         <Stat value={`€$ ${(s.earned || 0).toLocaleString(t.locale)}`} label={t('ses.earned')} />
         <Stat value={`€$ ${(s.spent || 0).toLocaleString(t.locale)}`} label={t('ses.spent')} />
         <Stat value={`+${s.levels || 0}`} label={t('ses.levels')} />
@@ -294,28 +319,5 @@ function SessionStats({ s }) {
       </div>
       {places.length > 0 && <p className="muted small">{places.slice(0, 5).map(([d, sec]) => `${d} ${formatDuration(sec)}`).join(' · ')}</p>}
     </>
-  );
-}
-
-/** Resumo que aparece quando o jogo fecha. */
-export function SessionSummary({ session, onClose, onHistory }) {
-  const t = useT();
-  const top = Object.entries(session.districts || {}).sort((a, b) => b[1] - a[1])[0];
-  return (
-    <div className="overlay" onClick={onClose}>
-      <div className="dialog pop session-summary" onClick={(e) => e.stopPropagation()}>
-        <h2>{t('ses.title')}</h2>
-        {top && <p>{t('ses.top', { place: top[0] })}</p>}
-        <SessionStats s={session} />
-        <div className="dialog-actions">
-          <button className="ghost-btn" onClick={onHistory}>
-            {t('ses.history')}
-          </button>
-          <button className="pill-btn small" onClick={onClose}>
-            {t('detail.close')}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }
