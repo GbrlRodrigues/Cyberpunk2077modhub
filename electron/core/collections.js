@@ -187,6 +187,9 @@ class Collections {
     const mods = new Map((await this.manager.listMods()).map((m) => [m.id, m]));
     const list = r.mods.map((m) => (m.state === 'ok' && !mods.has(m.installed) ? { ...m, state: 'removido' } : { ...m, enabled: mods.get(m.installed)?.enabled }));
     const wanted = list.filter((m) => m.selected);
+    const ids = [...new Set([...r.mods.map((m) => m.installed), r.extra])].filter((id) => mods.has(id));
+    const on = ids.filter((id) => mods.get(id).enabled);
+    const own = on.filter((id) => !this.keepsOn(id, r));
     const step = this.run?.slug === r.slug && !this.run.premium ? this.run.waiting : null;
     return {
       ...r,
@@ -196,7 +199,10 @@ class Collections {
       done: wanted.filter((m) => m.state === 'ok').length,
       failed: wanted.filter((m) => m.state === 'erro').length,
       size: wanted.reduce((n, m) => n + m.size, 0),
-      enabled: list.filter((m) => m.enabled).length,
+      // Podem valer os dois ao mesmo tempo: parte dos mods ligada, parte não.
+      canEnable: on.length < ids.length,
+      canDisable: own.length > 0,
+      keptOn: on.length - own.length,
       running: this.run?.slug === r.slug,
     };
   }
@@ -336,6 +342,7 @@ class Collections {
       else Object.assign(m, { state: m.kind === 'externo' ? 'manual' : 'pendente', message: '', percent: 0 });
     }
     r.status = 'rodando';
+    r.off = false;
     r.error = '';
     await this.save(r);
     this.changed(r, true);
@@ -680,12 +687,13 @@ class Collections {
   }
 
   /** Mods da coleção que ela pode ligar, desligar ou tirar. */
-  async members(r, { exclusive = false } = {}) {
+  async members(r, { exclusive = false, turningOff = false } = {}) {
     const out = [];
     for (const id of [...new Set([...r.mods.map((m) => m.installed), r.extra])]) {
       const mod = id && (await this.manager.getMod(id));
       if (!mod) continue;
-      if (exclusive && (r.mods.some((m) => m.installed === id && m.had) || this.usedElsewhere(id, r.slug))) continue;
+      if (turningOff && this.keepsOn(id, r)) continue;
+      if (exclusive && (this.wasMine(id, r) || this.usedElsewhere(id, r.slug))) continue;
       out.push(mod);
     }
     return out;
@@ -695,13 +703,24 @@ class Collections {
     return [...this.records.values()].some((r) => r.slug !== slug && r.mods.some((m) => m.installed === modId));
   }
 
-  /** Desligar mantém ligados os mods que já eram do usuário e os de outra coleção. */
+  wasMine(modId, r) {
+    return r.mods.some((m) => m.installed === modId && m.had);
+  }
+
+  /** Fica ligado ao desligar a coleção: já era do usuário, ou outra coleção ligada usa. */
+  keepsOn(modId, r) {
+    return this.wasMine(modId, r) || [...this.records.values()].some((o) => o.slug !== r.slug && !o.off && o.mods.some((m) => m.installed === modId));
+  }
+
+  /** Desligar mantém ligados os mods que já eram do usuário e os de outra coleção ligada. */
   async toggle(slug, on) {
     this.idle();
     const r = await this.get(slug);
-    for (const mod of await this.members(r, { exclusive: !on })) {
+    for (const mod of await this.members(r, { turningOff: !on })) {
       if (mod.enabled !== on) await this.manager.run(() => (on ? this.manager.enable(mod.id) : this.manager.disable(mod.id)));
     }
+    r.off = !on;
+    await this.save(r);
     if (on) await this.applyOrder(r);
     return this.view(r);
   }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, formatDate, formatDuration, isMock } from '../api.js';
 import { useT } from '../i18n.js';
 import { SaveIcon } from '../components/Icons.jsx';
+import Overlay from '../components/Overlay.jsx';
 
 const shotUrl = (s) => (isMock ? window.__mockCover : `modhub://saves/${encodeURIComponent(s.folder)}/screenshot.png?v=${Date.parse(s.date)}`);
 const TYPES = ['manual', 'auto', 'quick', 'pointofnoreturn', 'endgame', 'outro'];
@@ -110,7 +111,7 @@ function SaveDetail({ save: s, onClose, notify }) {
     ['sv.f.folder', s.folder],
   ].filter(([, v]) => v);
   return (
-    <div className="overlay" onClick={onClose}>
+    <Overlay onClose={onClose}>
       <div className="dialog wide pop" onClick={(e) => e.stopPropagation()}>
         <h2>{s.name || t(`sv.type.${s.type}`)}</h2>
         <div className="save-head">
@@ -156,6 +157,6 @@ function SaveDetail({ save: s, onClose, notify }) {
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { useT } from '../i18n.js';
 import { compose, crop, loadOriginal, partRect, texUrl, toPng } from '../texRender.js';
 import { Confirm } from '../components/ModDetail.jsx';
+import Overlay from '../components/Overlay.jsx';
 
 const pretty = (s) => s.replace(/_+/g, ' ').replace(/ ?atlas ?/i, ' ').trim() || s;
 const dims = (r) => `${r.width ?? r.w} × ${r.height ?? r.h}`;
@@ -293,9 +294,9 @@ function Editor({ items, first, notify, fail, dropRef, setPage }) {
       </section>
 
       {built && (
-        <div className="overlay" onClick={() => setBuilt(false)}>
+        <Overlay onClose={() => setBuilt(false)}>
           <div className="dialog pop" onClick={(e) => e.stopPropagation()}>
-            <h3>{t('tex.built', { name: project.name })}</h3>
+            <h2>{t('tex.built', { name: project.name })}</h2>
             <p className="dialog-text">{t('tex.builtText')}</p>
             <div className="dialog-actions">
               <button className="ghost-btn" onClick={() => setBuilt(false)}>
@@ -317,7 +318,7 @@ function Editor({ items, first, notify, fail, dropRef, setPage }) {
               </button>
             </div>
           </div>
-        </div>
+        </Overlay>
       )}
       {asking && (
         <Confirm

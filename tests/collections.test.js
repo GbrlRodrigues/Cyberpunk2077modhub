@@ -231,6 +231,12 @@ test('coleção: respeita o que já era do usuário, inclusive versões mais nov
   assert.deepEqual(w.hits.sort(), ['/f30.zip', '/f40.zip']);
   assert.deepEqual(v.mods.map((m) => m.had), [true, true, true, false]);
   assert.deepEqual([1, 2, 3, 4].map((i) => w.read(`${MOD}m${i}.archive`)), ['arq10', 'arq21', 'arq30', 'arq40'], 'liga o que estava desligado e só atualiza o velho');
+  // Desligar deixa os que já eram do usuário, e mesmo assim dá para ligar de novo.
+  assert.deepEqual([v.canEnable, v.canDisable], [false, true]);
+  v = await w.col.toggle('abc', false);
+  assert.deepEqual([v.canEnable, v.canDisable, v.keptOn, w.read(`${MOD}m1.archive`), w.read(`${MOD}m4.archive`)], [true, false, 3, 'arq10', null]);
+  v = await w.col.toggle('abc', true);
+  assert.deepEqual([v.canEnable, v.canDisable, w.read(`${MOD}m4.archive`)], [false, true, 'arq40']);
   await w.col.remove('abc', { uninstall: true });
   assert.deepEqual([1, 2, 3, 4].map((i) => w.read(`${MOD}m${i}.archive`)), ['arq10', 'arq21', 'arq30', null]);
 });
@@ -314,6 +320,16 @@ test('duas coleções com o mesmo mod: tirar uma não quebra a outra', async (t)
   await w.col.add('nxm://cyberpunk2077/collections/outra');
   await w.col.start('outra', { premium: true });
   await w.col.run.done;
+  // O mod em comum só desliga quando as duas estão desligadas; ligar uma já o traz de volta.
+  await w.manager.disable((await w.col.get('abc')).mods[1].installed);
+  assert.deepEqual(((v) => [v.canEnable, v.canDisable])(await w.col.view(await w.col.get('abc'))), [true, false]);
+  await w.col.toggle('abc', false);
+  assert.equal(w.read(`${MOD}m1.archive`), '1');
+  await w.col.toggle('outra', false);
+  assert.equal(w.read(`${MOD}m1.archive`), null);
+  await w.col.toggle('abc', true);
+  assert.deepEqual([w.read(`${MOD}m1.archive`), w.read(`${MOD}m2.archive`)], ['1', '2']);
+  await w.col.toggle('outra', true);
   await w.col.remove('abc', { uninstall: true });
   assert.equal(w.read(`${MOD}m1.archive`), '1');
   await w.col.remove('outra', { uninstall: true });

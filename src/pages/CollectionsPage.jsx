@@ -3,6 +3,7 @@ import { api, formatSize } from '../api.js';
 import { useT } from '../i18n.js';
 import { Confirm } from '../components/ModDetail.jsx';
 import { StackIcon } from '../components/Icons.jsx';
+import Overlay from '../components/Overlay.jsx';
 
 const coverOf = (c) => (c.cover ? (c.cover.startsWith('data:') ? c.cover : `modhub://collections/${c.cover}`) : null);
 const BUSY = ['baixando', 'na-fila', 'instalando'];
@@ -117,7 +118,7 @@ function statusText(t, c) {
   if (c.running) return t('col.st.running', { done: c.done, total: c.total });
   if (c.status === 'pausada') return t('col.st.paused', { done: c.done, total: c.total });
   if (c.status === 'nova') return c.done ? t('col.st.paused', { done: c.done, total: c.total }) : t('col.st.new', { total: c.total });
-  if (!c.enabled) return t('col.st.off');
+  if (c.canEnable) return t(c.canDisable ? 'col.st.part' : 'col.st.off');
   return t('col.st.ready', { done: c.done, total: c.total });
 }
 
@@ -129,10 +130,10 @@ function Detail({ c, back, reload, notify, fail, add, adding, onOpenMod, setPage
     setWorking(true);
     try {
       await fn();
-      await reload();
     } catch (e) {
       fail(e);
     } finally {
+      await reload().catch(() => {});
       setWorking(false);
     }
   };
@@ -175,9 +176,14 @@ function Detail({ c, back, reload, notify, fail, add, adding, onOpenMod, setPage
                     {t(!installed ? 'col.install' : c.failed && c.status === 'pronta' ? 'col.retry' : 'col.continue', { n: todo })}
                   </button>
                 )}
-                {installed && (
-                  <button className="ghost-btn" disabled={working} onClick={() => run(() => api.collections.toggle(c.slug, !c.enabled))}>
-                    {t(c.enabled ? 'col.off' : 'col.on')}
+                {c.canEnable && (
+                  <button className="ghost-btn" disabled={working} onClick={() => run(() => api.collections.toggle(c.slug, true))}>
+                    {t(c.canDisable ? 'col.onAll' : 'col.on')}
+                  </button>
+                )}
+                {c.canDisable && (
+                  <button className="ghost-btn" disabled={working} onClick={() => run(() => api.collections.toggle(c.slug, false))}>
+                    {t('col.off')}
                   </button>
                 )}
                 <button className="ghost-btn" disabled={working} onClick={() => setRemoving(true)}>
@@ -187,6 +193,7 @@ function Detail({ c, back, reload, notify, fail, add, adding, onOpenMod, setPage
             )}
           </div>
           {(c.running || working) && <span className="small">{c.running ? statusText(t, c) : t('col.working')}</span>}
+          {!c.running && !working && !c.canDisable && c.keptOn > 0 && <span className="muted small">{t('col.keptOn', { n: c.keptOn })}</span>}
           {c.running && <Bar c={c} />}
         </div>
       </div>
@@ -315,9 +322,9 @@ function Remove({ c, close, go }) {
   const t = useT();
   if (!c.mods.some((m) => m.state === 'ok')) return <Confirm title={t('col.removeTitle', { name: c.name })} text={t('col.removeEmpty')} confirmLabel={t('col.remove')} onCancel={close} onConfirm={() => go(false)} />;
   return (
-    <div className="overlay" onClick={close}>
+    <Overlay onClose={close}>
       <div className="dialog pop" onClick={(e) => e.stopPropagation()}>
-        <h3>{t('col.removeTitle', { name: c.name })}</h3>
+        <h2>{t('col.removeTitle', { name: c.name })}</h2>
         <p className="dialog-text">{t('col.removeText')}</p>
         <div className="dialog-actions">
           <button className="ghost-btn" onClick={close}>
@@ -326,11 +333,11 @@ function Remove({ c, close, go }) {
           <button className="ghost-btn" onClick={() => go(false)}>
             {t('col.removeKeep')}
           </button>
-          <button className="pill-btn danger" onClick={() => go(true)}>
+          <button className="danger-btn solid" onClick={() => go(true)}>
             {t('col.removeAll')}
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

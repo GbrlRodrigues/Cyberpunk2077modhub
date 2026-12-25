@@ -374,6 +374,8 @@ function mockCollections(wait) {
   x.fillStyle = g; x.fillRect(0, 0, 385, 580);
   const names = ['Cyber Engine Tweaks', 'RED4ext', 'redscript', 'ArchiveXL', 'TweakXL', 'Codeware', 'Nova LUT', 'Virtual Car Dealer', 'Better Netrunning', 'Night City Alive', 'Preem Water', 'Limited HUD', 'Ragdoll Physics Overhaul', 'Appearance Menu Mod'];
   const mode = () => window.__mockCol;
+  let on = true;
+  let gone = false;
   const make = () => {
     const live = mode();
     const mods = names.map((name, i) => ({
@@ -383,8 +385,8 @@ function mockCollections(wait) {
     if (!live) { mods[9].state = 'erro'; mods[9].message = 'Esse arquivo não está mais disponível no Nexus.'; mods[13].state = 'pendente'; }
     mods.push({ key: '14', name: 'Patch do autor', kind: 'externo', selected: true, state: 'manual', instructions: 'Baixe a versão 2.1 na página.', url: 'https://example.com', size: 0 });
     const wanted = mods.filter((m) => m.selected);
-    return { slug: 'demo', name: 'Welcome to Night City', author: 'V', summary: 'Uma base estável com visual, trânsito e jogabilidade melhorados.', instructions: 'Instale os frameworks primeiro e abra o jogo uma vez.', url: 'https://example.com', revision: 41, latest: live ? 41 : 42, cover: c.toDataURL(), status: live ? 'rodando' : 'pronta', running: !!live, waiting: live === 'grátis' ? '6' : null, mods, total: wanted.length, done: wanted.filter((m) => m.state === 'ok').length, failed: live ? 0 : 1, size: 1.9e9, enabled: 12 };
+    return { slug: 'demo', name: 'Welcome to Night City', author: 'V', summary: 'Uma base estável com visual, trânsito e jogabilidade melhorados.', instructions: 'Instale os frameworks primeiro e abra o jogo uma vez.', url: 'https://example.com', revision: 41, latest: live ? 41 : 42, cover: c.toDataURL(), status: live ? 'rodando' : 'pronta', running: !!live, waiting: live === 'grátis' ? '6' : null, mods, total: wanted.length, done: wanted.filter((m) => m.state === 'ok').length, failed: live ? 0 : 1, size: 1.9e9, canEnable: !on, canDisable: on, keptOn: on ? 0 : 1 };
   };
   const one = () => wait(make());
-  return { list: () => wait([make()]), opened: () => wait(null), add: one, check: one, select: one, start: one, pause: one, free: one, external: one, toggle: one, remove: () => wait([]), onUpdate: () => () => {} };
+  return { list: () => wait(gone ? [] : [make()]), opened: () => wait(null), add: one, check: one, select: one, start: one, pause: one, free: one, external: one, toggle: (s, v) => ((on = v), one()), remove: () => ((gone = true), wait([])), onUpdate: () => () => {} };
 }

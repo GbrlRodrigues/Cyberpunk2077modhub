@@ -5,6 +5,7 @@ import { bbcodeToHtml } from '../bbcode.js';
 import { CloseIcon, PuzzleIcon } from './Icons.jsx';
 import CommandsTab from './CommandsTab.jsx';
 import { dependentsOf, orphansOf } from '../related.mjs';
+import Overlay from './Overlay.jsx';
 
 const galleryUrl = (mod, file) => (isMock ? file : `modhub://asset/${mod.id}/${file}`);
 
@@ -63,7 +64,7 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey, mods = [], 
   const showLink = !nx || nx.status !== 'ok' || relink;
 
   return (
-    <div className="overlay" onClick={onClose}>
+    <Overlay onClose={onClose}>
       <div className="detail pop" onClick={(e) => e.stopPropagation()}>
         <button className="detail-close" onClick={onClose} title={t('detail.close')}>
           <CloseIcon width={22} height={22} />
@@ -331,7 +332,7 @@ export default function ModDetail({ mod, onClose, notify, hasApiKey, mods = [], 
           />
         )}
       </div>
-    </div>
+    </Overlay>
   );
 }
 
@@ -425,7 +426,7 @@ export function ConflictList({ conflicts, intro }) {
 export function Confirm({ title, text, confirmLabel, danger, onCancel, onConfirm }) {
   const t = useT();
   return (
-    <div className="overlay inner" onClick={onCancel}>
+    <Overlay onClose={onCancel}>
       <div className="dialog small pop" onClick={(e) => e.stopPropagation()}>
         <h2>{title}</h2>
         <div className="dialog-text">{text}</div>
@@ -438,6 +439,6 @@ export function Confirm({ title, text, confirmLabel, danger, onCancel, onConfirm
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

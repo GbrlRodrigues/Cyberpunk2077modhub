@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useT } from '../i18n.js';
+import Overlay from './Overlay.jsx';
 
 /**
  * Lista mods instalados à mão (já agrupados pelo app) e deixa:
@@ -65,7 +66,7 @@ export default function ImportDialog({ onClose, notify }) {
   };
 
   return (
-    <div className="overlay" onClick={onClose}>
+    <Overlay onClose={onClose}>
       <div className="dialog wide pop" onClick={(e) => e.stopPropagation()}>
         <h2>{t('import.title')}</h2>
         <p className="muted" dangerouslySetInnerHTML={{ __html: t('import.text') }} />
@@ -106,6 +107,6 @@ export default function ImportDialog({ onClose, notify }) {
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }
