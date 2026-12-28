@@ -144,6 +144,8 @@ missões concluídas, inimigos (armas, hacks, facções), lugares, deslocamento,
 o que mudou nos mods. Funciona também com o jogo aberto pela Steam, desde que o ModHub esteja aberto (há
 a opção de abrir com o Windows, escondido). `session.log`, na pasta de dados, conta o que o vigia viu.
 
+**Fliperama:** modo deus no Trauma Drama (ligue antes de começar a partida).
+
 **Sem acabar:** munição de reserva, RAM, vigor, curas, granadas e cyberware (Sandevistan, Berserk,
 camuflagem), ligados pelo app ou pelo menu do CET. Nada fica gravado no save.
 

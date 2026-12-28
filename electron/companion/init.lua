@@ -126,7 +126,7 @@ local session -- definida mais abaixo
 local WEATHER = { "24h_weather_sunny", "24h_weather_light_clouds", "24h_weather_cloudy", "24h_weather_heavy_clouds", "24h_weather_fog",
     "24h_weather_rain", "24h_weather_toxic_rain", "24h_weather_pollution", "24h_weather_sandstorm" }
 local AMMO = { "Ammo.HandgunAmmo", "Ammo.RifleAmmo", "Ammo.ShotgunAmmo", "Ammo.SniperRifleAmmo" }
-local live = { god = false, speed = 1, weather = "reset", cheats = {} }
+local live = { god = false, arcade = false, speed = 1, weather = "reset", cheats = {} }
 
 -- Travas: barras do jogo que são completadas o tempo todo enquanto ligadas.
 local POOLS = {
@@ -164,6 +164,31 @@ local function keepCheats(player)
     end
 end
 
+-- Fliperama Trauma Drama: a ficha do jogador fica no banco de dados do jogo. O minigame a lê
+-- ao começar a partida. Os valores originais são devolvidos ao desligar.
+local arcadeOld = nil
+
+local function setArcadeGod(on)
+    if not on then
+        for _, o in ipairs(arcadeOld or {}) do TweakDB:SetFlats(o.id, { maxHealth = o.health, invincibleTime = o.time }) end
+        arcadeOld, live.arcade = nil, false
+        return
+    end
+    if arcadeOld then return end
+    local old = {}
+    for _, rec in ipairs(TweakDB:GetRecords("gamedataShooterPlayerData_Record") or {}) do
+        old[#old + 1] = { id = rec:GetID(), health = rec:MaxHealth(), time = rec:InvincibleTime() }
+    end
+    if #old == 0 then error("arcade", 0) end
+    arcadeOld, live.arcade = old, true
+    for _, o in ipairs(old) do
+        if not TweakDB:SetFlats(o.id, { maxHealth = math.max(o.health, 8), invincibleTime = 99999.0 }) then
+            setArcadeGod(false)
+            error("arcade", 0)
+        end
+    end
+end
+
 local function devPoints(n, kind)
     PlayerDevelopmentSystem.GetInstance(Game.GetPlayer()):GetDevelopmentData(Game.GetPlayer()):AddDevelopmentPoints(n, kind)
 end
@@ -195,6 +220,7 @@ local actions = {
         if r.a == 1 then gs:AddGodMode(id, gameGodModeType.Invulnerable, "ModHub") else gs:RemoveGodMode(id, gameGodModeType.Invulnerable, "ModHub") end
         live.god = r.a == 1
     end,
+    arcade = function(p, r) setArcadeGod(r.a == 1) end,
     cheat = function(p, r)
         local on = r.a == 1
         if r.s == "ammo" then setInfiniteAmmo(on)
@@ -461,7 +487,7 @@ local function writeSession()
 end
 
 local function writeState(player)
-    local st = { playing = player ~= nil, god = live.god, speed = live.speed, weather = live.weather, ack = ack, cheats = live.cheats, fps = player and frames.last or nil }
+    local st = { playing = player ~= nil, god = live.god, arcade = live.arcade, speed = live.speed, weather = live.weather, ack = ack, cheats = live.cheats, fps = player and frames.last or nil }
     st.codeware = try(function() return Game.GetWeatherSystem() ~= nil end, false)
     if player then
         local s = session
@@ -520,28 +546,31 @@ registerForEvent("onUpdate", function(dt)
 end)
 
 registerForEvent("onShutdown", function()
+    try(function() setArcadeGod(false) end)
     session.ended = true
     writeSession()
 end)
 
 -- ---------------------------------------------------------------- janela
 
-local ui = { hour = 12, amount = 10000, speed = 100 }
+local ui = { hour = 12, minute = 0, amount = 10000, speed = 100 }
 
 local function act(name, r)
     r = r or {}
     r.action = name
     local ok, msg = perform(r)
     if msg == "nosave" then msg = label("nosave", "Carregue um save primeiro.")
-    elseif msg == "codeware" then msg = label("codeware", "O clima precisa do mod Codeware.") end
+    elseif msg == "codeware" then msg = label("codeware", "O clima precisa do mod Codeware.")
+    elseif msg == "arcade" then msg = label("noarcade", "Não consegui alterar o fliperama nesta versão do jogo.") end
     ModHub.last = ok and "OK" or tostring(msg)
 end
 
 local function drawMenu()
     ImGui.Text(label("time", "Hora"))
-    ui.hour = ImGui.SliderInt("##hora", ui.hour, 0, 23)
+    ui.hour = ImGui.SliderInt("h##hora", ui.hour, 0, 23)
+    ui.minute = ImGui.SliderInt("min##minuto", ui.minute, 0, 59)
     ImGui.SameLine()
-    if ImGui.Button(label("apply", "Aplicar") .. "##t") then act("time", { a = ui.hour }) end
+    if ImGui.Button(label("apply", "Aplicar") .. "##t") then act("time", { a = ui.hour, b = ui.minute }) end
 
     ImGui.Text(label("weather", "Clima"))
     if ImGui.Button(label("reset", "Automático")) then act("weather", { s = "reset" }) end
@@ -565,6 +594,8 @@ local function drawMenu()
     ImGui.SameLine()
     if ImGui.Button(label("wanted", "Limpar procura")) then act("wanted") end
     if ImGui.Button((live.god and label("godoff", "Desligar modo deus") or label("godon", "Ligar modo deus"))) then act("god", { a = live.god and 0 or 1 }) end
+    local arcade, flipped = ImGui.Checkbox(label("arcade", "Modo deus no fliperama Trauma Drama"), live.arcade)
+    if flipped then act("arcade", { a = arcade and 1 or 0 }) end
     ImGui.Separator()
     ImGui.Text(label("locks", "Sem acabar"))
     for i, name in ipairs(CHEATS) do

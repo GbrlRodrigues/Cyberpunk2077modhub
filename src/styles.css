@@ -655,3 +655,5 @@ input[type='range'] { padding: 0; accent-color: var(--accent); flex: 1; max-widt
 .rev-tip { position: absolute; top: 96px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 13px; pointer-events: none; max-width: 240px; }
 .ses-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .lock-grid { display: grid; grid-template-columns: repeat(2, auto); gap: 8px 22px; justify-content: start; }
+.path-row input.clock-input:not([type='range']) { flex: 0 0 auto; width: auto; font-family: var(--font-num); }
+.clock-input::-webkit-calendar-picker-indicator { display: none; }

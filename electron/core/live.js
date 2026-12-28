@@ -21,6 +21,7 @@ const ACTIONS = {
   ammo: {},
   cheat: { s: (v) => ['ammo', 'ram', 'stamina', 'heals', 'grenades', 'cyberware'].includes(v), a: (v) => v === 0 || v === 1 },
   god: { a: (v) => v === 0 || v === 1 },
+  arcade: { a: (v) => v === 0 || v === 1 },
   wanted: {},
   level: { a: whole(1, 60) },
   streetcred: { a: whole(1, 50) },
@@ -83,6 +84,7 @@ class Live {
         if (ack.ok) return true;
         if (ack.msg === 'nosave') throw new Error('Carregue um save no jogo primeiro.');
         if (ack.msg === 'codeware') throw new Error('Mudar o clima precisa do mod Codeware instalado.');
+        if (ack.msg === 'arcade') throw new Error('Não consegui alterar o fliperama nesta versão do jogo.');
         throw new Error(`O jogo recusou o comando: ${ack.msg}`);
       }
     }

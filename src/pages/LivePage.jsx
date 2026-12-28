@@ -31,7 +31,7 @@ function ModMenu({ settings, setSettings, notify, mods, setPage }) {
   const t = useT();
   const [st, setSt] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [hour, setHour] = useState(12);
+  const [clock, setClock] = useState(12 * 60); // minutos desde a meia-noite
   const [speed, setSpeed] = useState(100);
   const [money, setMoney] = useState(10000);
   const [num, setNum] = useState({ level: 10, streetcred: 10, attributes: 1, perks: 1 });
@@ -49,7 +49,7 @@ function ModMenu({ settings, setSettings, notify, mods, setPage }) {
           setSt(s);
           if (s.playing && !synced.current) {
             synced.current = true;
-            setHour(s.hour ?? 12);
+            setClock((s.hour ?? 12) * 60 + (s.hour == null ? 0 : s.minute || 0));
             setSpeed(Math.round((s.speed ?? 1) * 100));
           }
         })
@@ -120,9 +120,18 @@ function ModMenu({ settings, setSettings, notify, mods, setPage }) {
       <section className="settings-section">
         <h3>{t('live.world')}</h3>
         <Row label={t('live.time')}>
-          <input type="range" min="0" max="23" value={hour} onChange={(e) => setHour(Number(e.target.value))} aria-label={t('live.time')} />
-          <span className="range-value">{String(hour).padStart(2, '0')}:00</span>
-          <Btn k="live.apply" onClick={() => send('time', { a: hour, b: 0 })} />
+          <input type="range" min="0" max="1439" step="1" value={clock} onChange={(e) => setClock(Math.min(1435, Math.round(Number(e.target.value) / 5) * 5))} aria-label={t('live.time')} />
+          <input
+            type="time"
+            className="clock-input"
+            value={`${String(Math.floor(clock / 60)).padStart(2, '0')}:${String(clock % 60).padStart(2, '0')}`}
+            onChange={(e) => {
+              const [h, m] = e.target.value.split(':').map(Number);
+              if (Number.isInteger(h) && Number.isInteger(m)) setClock(h * 60 + m);
+            }}
+            aria-label={t('live.clock')}
+          />
+          <Btn k="live.apply" onClick={() => send('time', { a: Math.floor(clock / 60), b: clock % 60 })} />
         </Row>
         <Row label={t('live.weather')} hint={st.running && !st.codeware ? t('live.codeware') : null}>
           <div className="chips-row">
@@ -147,6 +156,12 @@ function ModMenu({ settings, setSettings, notify, mods, setPage }) {
           <Btn k="live.ammo" onClick={() => send('ammo')} />
           <Btn k="live.wanted" onClick={() => send('wanted')} />
           <button className={`switch ${st.god ? 'on' : ''}`} disabled={!ready} onClick={() => send('god', { a: st.god ? 0 : 1 })}>
+            <span className="knob" />
+            {t('live.god')}
+          </button>
+        </Row>
+        <Row label={t('live.arcade')} hint={t('live.arcadeHint')}>
+          <button className={`switch ${st.arcade ? 'on' : ''}`} disabled={!ready} onClick={() => send('arcade', { a: st.arcade ? 0 : 1 })}>
             <span className="knob" />
             {t('live.god')}
           </button>
