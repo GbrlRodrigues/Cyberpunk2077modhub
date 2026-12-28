@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, formatDate } from '../api.js';
 import { useT } from '../i18n.js';
+import Optimize from './Optimize.jsx';
 import { groupName, optionName, valueName } from '../graphicsNames.js';
 
 const ORDER = ['/graphics', '/graphics/raytracing', '/graphics/dynamicresolution', '/graphics/basic', '/graphics/advanced', '/gameplay/performance', '/video/display'];
@@ -8,21 +9,21 @@ const rank = (g) => (ORDER.indexOf(g) + 1 || 99);
 
 export default function GraphicsPage({ notify }) {
   const t = useT();
-  const [tab, setTab] = useState('settings');
+  const [tab, setTab] = useState('optimize');
   return (
     <div className="settings-page page-enter">
       <div className="toolbar">
         <h2 className="page-title">{t('gfx.title')}</h2>
         <div className="toolbar-spacer" />
         <div className="segmented">
-          {['settings', 'bench'].map((x) => (
+          {['optimize', 'settings', 'bench'].map((x) => (
             <button key={x} className={tab === x ? 'active' : ''} onClick={() => setTab(x)}>
               {t(`gfx.tab.${x}`)}
             </button>
           ))}
         </div>
       </div>
-      {tab === 'settings' ? <Settings notify={notify} /> : <Bench notify={notify} />}
+      {tab === 'optimize' ? <Optimize notify={notify} /> : tab === 'settings' ? <Settings notify={notify} /> : <Bench notify={notify} />}
     </div>
   );
 }

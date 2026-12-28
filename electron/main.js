@@ -1,7 +1,7 @@
 // Processo principal do Electron: janela, configurações, fila de instalação
 // e ponte entre a interface (React) e o núcleo.
 if (require('electron').app.isPackaged) delete process.env.MODHUB_TEST_API;
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Tray, Menu, nativeImage, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Tray, Menu, nativeImage, Notification, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, execFile } = require('child_process');
@@ -20,6 +20,8 @@ const { ModHistory } = require('./core/modHistory');
 const { listSaves } = require('./core/saveList');
 const Graphics = require('./core/graphics');
 const Benchmark = require('./core/benchmark');
+const Optimizer = require('./core/optimizer');
+const Hardware = require('./core/hardware');
 const { Live } = require('./core/live');
 const A = require('./core/archive');
 const { TexMaker } = require('./core/texmaker');
@@ -158,7 +160,7 @@ function syncCompanion() {
 /** Guarda sessões terminadas e avisa a interface para mostrar o resumo. */
 async function collectSessions() {
   // Tela de carregamento longa não é jogo fechado: guardar agora cortaria a sessão no meio.
-  if (watch?.playing || ((await gameRunning().catch(() => false)) && !(await live.finished()))) return;
+  if (tuner?.run || watch?.playing || ((await gameRunning().catch(() => false)) && !(await live.finished()))) return;
   const fresh = await live.importSessions();
   if (!fresh.length) return;
   // Fica guardada até a interface buscar: a janela pode estar fechada ou ainda abrindo.
@@ -200,6 +202,7 @@ async function graphicsState() {
   return { options: await Graphics.read(graphicsFile()), presets, undo, running: await gameRunning(), file: graphicsFile() };
 }
 async function needClosedGame() {
+  if (tuner?.run) throw new Error('Espere o teste do otimizador terminar.');
   if (await gameRunning()) throw new Error('Feche o jogo antes: ele sobrescreve as configurações ao sair.');
 }
 
@@ -656,6 +659,10 @@ function registerIpc() {
     return graphicsState();
   });
 
+  // ---------- otimizador ----------
+  handle('tune:get', async () => tuneState());
+  handle('tune:start', async () => runTuner());
+  handle('tune:cancel', async () => tuner.cancel());
   // ---------- benchmark ----------
   handle('bench:list', async () => listBench());
   handle('bench:open', async (id) => {
@@ -938,10 +945,10 @@ function registerIpc() {
   handle('game:launch', async () => {
     const exe = settings.exePath;
     if (!exe || !fs.existsSync(exe)) throw new Error('Executável do jogo não encontrado. Confira nas Configurações.');
-    const args = settings.launchArgs.trim() ? settings.launchArgs.trim().split(/\s+/) : [];
+    if (tuner?.run) throw new Error('Espere o teste do otimizador terminar.');
+    const args = launchArgs();
     // Cópia da Steam: com o ID do jogo, a Steam (se estiver aberta) reconhece que ele está rodando.
-    const steam = /[\\/]steamapps[\\/]common[\\/]/i.test(exe) ? { SteamAppId: STEAM_ID, SteamGameId: STEAM_ID } : {};
-    spawn(exe, args, { cwd: path.dirname(exe), detached: true, stdio: 'ignore', env: { ...process.env, ...steam } }).unref();
+    spawn(exe, args, { cwd: path.dirname(exe), detached: true, stdio: 'ignore', env: { ...process.env, ...steamEnv(exe) } }).unref();
     settings.previousSession = settings.lastSession;
     settings.lastSession = new Date().toISOString();
     settings.crashNotice = null;
@@ -951,6 +958,70 @@ function registerIpc() {
     }
     return settings.lastSession;
   });
+}
+
+
+// ---------- otimizador ----------
+
+let tuner = null;
+let tuneError = '';
+let hardware = null;
+const steamEnv = (exe) => (/[\\/]steamapps[\\/]common[\\/]/i.test(exe) ? { SteamAppId: STEAM_ID, SteamGameId: STEAM_ID } : {});
+const launchArgs = () => (settings.launchArgs.trim() ? settings.launchArgs.trim().split(/\s+/) : []);
+
+/** Abre o jogo direto no benchmark (ele fecha sozinho no fim). */
+function launchBenchmark() {
+  return new Promise((resolve, reject) => {
+    const real = path.join(settings.gameDir || '', 'bin', 'x64', 'Cyberpunk2077.exe');
+    const exe = fs.existsSync(real) ? real : settings.exePath;
+    const child = spawn(exe, [...launchArgs(), '-benchmark', '-skipStartScreen'], { cwd: path.dirname(exe), stdio: 'ignore', env: { ...process.env, ...steamEnv(exe) } });
+    child.on('exit', () => resolve('exit'));
+    child.on('error', reject);
+  });
+}
+function killGame() {
+  execFile('taskkill.exe', ['/F', '/T', '/IM', 'Cyberpunk2077.exe'], { windowsHide: true }, () => {});
+}
+function makeTuner() {
+  tuner = new Optimizer.Tuner({
+    file: graphicsFile(),
+    dataDir: dataDir(),
+    benchDir: Benchmark.defaultDir(app.getPath('documents')),
+    launch: launchBenchmark,
+    kill: killGame,
+    running: gameRunning,
+    onUpdate: (run) => send('tune:update', run),
+    log: note,
+  });
+}
+async function tuneState() {
+  await tuner.recover();
+  const d = screen.getPrimaryDisplay();
+  const display = { hz: Math.round(d.displayFrequency) || 60, width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
+  hardware = { ...(hardware || (await Hardware.detect())), ...display };
+  // Durante o teste o arquivo está com um perfil: compara sempre com o original.
+  const options = await Graphics.read(tuner.run ? tuner.copy : graphicsFile());
+  return { hw: hardware, options, plans: Optimizer.plan(options, hardware), warnings: Optimizer.warnings(options, hardware), saved: await tuner.results(), run: tuner.run, error: tuneError, running: !tuner.run && (await gameRunning()), undo: fs.existsSync(graphicsUndo()) };
+}
+async function runTuner() {
+  await needClosedGame();
+  if (!settings.gameDir) throw new Error('Executável do jogo não encontrado. Confira nas Configurações.');
+  const { plans } = await tuneState();
+  tuneError = '';
+  // O teste não é uma sessão de jogo: o que o Companion gravar nele é apagado.
+  const dir = live.dir();
+  const sessions = () => fs.promises.readdir(dir).then((l) => l.filter((f) => /^session-.*\.json$/.test(f)), () => []);
+  const before = new Set(await sessions());
+  try {
+    await tuner.start(plans);
+  } catch (err) {
+    tuneError = err.message;
+    note(`otimizador: ${err.message}`);
+  }
+  for (const f of await sessions()) if (!before.has(f)) await fs.promises.rm(path.join(dir, f), { force: true }).catch(() => {});
+  if (gpuFalls) return restart(['--returned']);
+  showWindow();
+  return tuneState();
 }
 
 const listBench = () => Benchmark.listBenchmarks(Benchmark.defaultDir(app.getPath('documents')), history);
@@ -1052,7 +1123,8 @@ app.whenReady().then(async () => {
     showWindow();
     notifySession();
   } else if (!hidden) createWindow();
-  watch = new GameWatch({ isOpen: async () => (await gameRunning()) && !(await live.finished()), onClose: afterGame, log: note });
+  makeTuner();
+  watch = new GameWatch({ isOpen: async () => !tuner.run && (await gameRunning()) && !(await live.finished()), onClose: afterGame, log: note });
   watch.start();
   process.argv.filter(Nxm.isNxm).forEach(receiveNxm);
   setupUpdater();
@@ -1105,6 +1177,7 @@ async function checkCrash() {
 }
 
 async function startupChecks() {
+  await tuner.recover().catch(() => {});
   await history.record(await manager.listMods());
   await collectSessions();
   setInterval(() => collectSessions().catch(() => {}), 10_000);
@@ -1184,6 +1257,21 @@ app.on('window-all-closed', () => {
   if (!tray) app.quit();
 });
 app.on('before-quit', () => note('app encerrado'));
+// Sair no meio do teste: fecha o benchmark e devolve as configurações do usuário.
+app.on('will-quit', () => {
+  if (!tuner?.run) return;
+  try {
+    require('child_process').execFileSync('taskkill.exe', ['/F', '/T', '/IM', 'Cyberpunk2077.exe'], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+  } catch {
+    /* já fechou */
+  }
+  try {
+    fs.copyFileSync(tuner.copy, tuner.file);
+    fs.rmSync(tuner.copy, { force: true });
+  } catch {
+    /* o próximo início devolve (recover) */
+  }
+});
 app.on('child-process-gone', (_e, d) => {
   note(`processo ${d.type} caiu: ${d.reason} (${d.exitCode})`);
   if (d.type !== 'GPU') return;

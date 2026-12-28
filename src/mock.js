@@ -252,6 +252,31 @@ export function createMock() {
         deletePreset: (n) => ((st.presets = st.presets.filter((p) => p.name !== n)), wait({ ...st })),
       };
     })(),
+    tune: (() => {
+      const o = (group, name, type, value, values = []) => ({ key: `${group}/${name}`, group, name, type, value, values, editable: true });
+      const S = 'UI-Settings-Video-QualitySetting-';
+      const options = [o('/graphics', 'TextureQuality', 'list', 'High'), o('/r', 'DLSS', 'list', `${S}Balanced`), o('/r', 'DLSS_BackendPreset', 'list', 'UI-Settings-Video-Advanced-DLSS_BackendPreset_Legacy'), o('/r', 'DLSS_NewSharpness', 'float', 0), o('/r', 'DLSSFrameGen', 'bool', false), o('/a', 'ScreenSpaceReflectionsQuality', 'list', 'Psycho'), o('/a', 'VolumetricFogResolution', 'list', 'Ultra'), o('/g', 'CrowdDensity', 'list', 'High'), o('/b', 'FilmGrain', 'bool', true)];
+      const p = (dlss, ssr, fog, crowd) => ({ manual: ['reflex'], changes: { '/graphics/TextureQuality': 'High', '/r/DLSS': dlss, '/r/DLSS_BackendPreset': 'UI-Settings-Video-Advanced-DLSS_BackendPreset_Transformer2', '/r/DLSS_NewSharpness': 0.3, '/r/DLSSFrameGen': true, '/a/ScreenSpaceReflectionsQuality': ssr, '/a/VolumetricFogResolution': fog, '/g/CrowdDensity': crowd, '/b/FilmGrain': false } });
+      let run = null;
+      let saved = {};
+      const cbs = new Set();
+      const state = () => ({ hw: { gpu: 'NVIDIA GeForce RTX 4060', vram: 8, cpu: 'AMD Ryzen 5 5600X', cores: 6, ram: 16, hz: 144, width: 1920, height: 1080 }, options, plans: { bonito: p('UI-Settings-Video-Advanced-DLAA', 'High', 'High', 'Medium'), equilibrado: p(`${S}Quality`, 'Low', 'Medium', 'Medium'), fluido: p(`${S}Quality`, 'Low', 'Low', 'Low') }, warnings: ['vsync', 'ram'], saved, run, error: '', running: false, undo: true });
+      const put = (r) => ((run = r), cbs.forEach((f) => f(r)));
+      return {
+        get: () => wait(state()),
+        start: async () => {
+          for (let step = 0; step < 4; step++) {
+            put({ steps: ['atual', 'bonito', 'equilibrado', 'fluido'], step, cancelled: false });
+            await new Promise((r) => setTimeout(r, window.__mockTune || 900));
+          }
+          saved = { at: new Date().toISOString(), results: { atual: { avg: 58.2, min: 41 }, bonito: { avg: 97, min: 66, frameGen: true }, equilibrado: { avg: 118, min: 82, frameGen: true }, fluido: { avg: 131, min: 90, frameGen: true } } };
+          put(null);
+          return state();
+        },
+        cancel: () => wait(),
+        onUpdate: (f) => (cbs.add(f), () => cbs.delete(f)),
+      };
+    })(),
     bench: {
       list: () =>
         wait([

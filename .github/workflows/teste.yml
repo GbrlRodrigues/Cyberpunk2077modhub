@@ -1,0 +1,22 @@
+name: Teste
+on:
+  push:
+    branches: [teste-texturas]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright-core
+      - run: npm test
+      - run: npx vite build
+      - run: npx electron-builder --win --publish never
+      - run: node ui.js

@@ -102,6 +102,12 @@ contextBridge.exposeInMainWorld('modhub', {
     savePreset: (name, values) => call('graphics:savePreset', name, values),
     deletePreset: (name) => call('graphics:deletePreset', name),
   },
+  tune: {
+    get: () => call('tune:get'),
+    start: () => call('tune:start'),
+    cancel: () => call('tune:cancel'),
+    onUpdate: (fn) => on('tune:update', fn),
+  },
   bench: {
     list: () => call('bench:list'),
     open: (id) => call('bench:open', id),

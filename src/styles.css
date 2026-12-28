@@ -657,3 +657,18 @@ input[type='range'] { padding: 0; accent-color: var(--accent); flex: 1; max-widt
 .lock-grid { display: grid; grid-template-columns: repeat(2, auto); gap: 8px 22px; justify-content: start; }
 .path-row input.clock-input:not([type='range']) { flex: 0 0 auto; width: auto; font-family: var(--font-num); }
 .clock-input::-webkit-calendar-picker-indicator { display: none; }
+
+.opt-pc { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.opt-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+.opt-card { display: flex; flex-direction: column; gap: 8px; text-align: left; padding: 18px; border-radius: 16px; background: var(--panel); border: 2px solid transparent; color: inherit; }
+.opt-card:hover { border-color: var(--border); }
+.opt-card.active { border-color: var(--accent); }
+.opt-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 18px; font-weight: 700; }
+.opt-fps { margin-top: auto; padding-top: 8px; }
+.opt-fps strong { font-family: var(--font-num); font-size: 30px; color: var(--accent); }
+.opt-fps span { display: block; }
+.opt-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+.opt-list > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.opt-list > div > :last-child { text-align: right; }
+.opt-actions { margin-top: 16px; }
+.opt-tips { margin: 0; padding-left: 20px; line-height: 1.7; }
