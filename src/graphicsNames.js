@@ -36,6 +36,16 @@ const NAMES = {
   DRS_MaximalResolution: ['Resolução dinâmica: máximo (%)', 'Dynamic resolution: maximum (%)'],
   StaticResolutionScaling: ['Escala de resolução fixa', 'Static resolution scaling'],
   SRS_Resolution: ['Escala fixa: resolução (%)', 'Static scaling: resolution (%)'],
+  ResolutionScaling: ['Escala de resolução', 'Resolution scaling'],
+  DLSS: ['DLSS', 'DLSS'],
+  DLSS_BackendPreset: ['Modelo do DLSS', 'DLSS model'],
+  DLSS_Preset: ['Modelo do DLSS', 'DLSS model'],
+  DLSS_NewSharpness: ['Nitidez do DLSS', 'DLSS sharpness'],
+  DLSS_Sharpness: ['Nitidez do DLSS', 'DLSS sharpness'],
+  DLSS_D: ['Reconstrução de raios (DLSS)', 'DLSS ray reconstruction'],
+  DLSSFrameGen: ['Geração de quadros (DLSS)', 'DLSS frame generation'],
+  DLSS_FrameGeneration: ['Geração de quadros (DLSS)', 'DLSS frame generation'],
+  FrameGeneration: ['Geração de quadros', 'Frame generation'],
   RayTracing: ['Ray tracing', 'Ray tracing'],
   RayTracedReflections: ['Reflexos com RT', 'Ray-traced reflections'],
   RayTracedSunShadows: ['Sombras do sol com RT', 'Ray-traced sun shadows'],
@@ -75,6 +85,6 @@ export const optionName = (name, en) => pick(NAMES[name], en) || words(name);
 export const groupName = (g, en) => pick(GROUPS[g], en) || words(g.split('/').pop());
 export function valueName(v, en) {
   if (typeof v !== 'string') return String(v);
-  const short = v.startsWith('UI-') ? v.split('-').pop() : v;
+  const short = (v.startsWith('UI-') ? v.split('-').pop() : v).replace(/^DLSS_BackendPreset_/, '').replace(/^Transformer2$/, 'Transformer 2');
   return (!en && VALUES[short]) || words(short);
 }

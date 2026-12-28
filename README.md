@@ -130,7 +130,9 @@ saves de antes da v0.5 aparecem sem essa informação.
 ### Gráficos e benchmark
 Edita o `UserSettings.json` do jogo com sliders montados a partir do próprio arquivo, com
 presets com nome. Só os valores alterados são trocados, e dá para desfazer a última aplicação.
-O jogo precisa estar fechado. A aba Benchmark lista os resultados do benchmark do jogo e o que
+O jogo precisa estar fechado. A aba **Otimizar** lê a placa, o processador, a RAM e
+o monitor, monta três perfis (Bonito, Equilibrado, Fluido) só com opções que a sua versão do jogo
+oferece, e pode testá-los sozinha no benchmark do jogo. A aba Benchmark lista os resultados do benchmark do jogo e o que
 mudou (mods e gráficos) entre um teste e outro.
 
 ### Mod menu e sessões
